@@ -1496,7 +1496,7 @@
   {
     "ContainingType": "elemechWisetrack.Controllers.ProductsController",
     "Method": "Read",
-    "RelativePath": "api/products/read",
+    "RelativePath": "api/products/list",
     "HttpMethod": "GET",
     "IsController": true,
     "Order": 0,
