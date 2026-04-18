@@ -25,9 +25,9 @@ namespace elemechWisetrack.DataBaseLayer
                 await con.OpenAsync();
 
                 string query = @"INSERT INTO sizes
-        (id, name, description, slug, isactive, isdeleted, createddate)
-        VALUES
-        (@Id, @Name, @Description, @Slug, @IsActive, @IsDeleted, @CreatedDate)";
+                (id, name, slug, isactive, isdeleted, createddate)
+                VALUES
+                (@Id, @Name, @Slug, @IsActive, @IsDeleted, @CreatedDate)";
 
                 Guid sizeId = Guid.NewGuid();
 
@@ -35,7 +35,7 @@ namespace elemechWisetrack.DataBaseLayer
                 {
                     cmd.Parameters.AddWithValue("@Id", sizeId);
                     cmd.Parameters.AddWithValue("@Name", request.Name);
-                    cmd.Parameters.AddWithValue("@Description", request.Description ?? "");
+                    //cmd.Parameters.AddWithValue("@Description", request.Description ?? "");
                     cmd.Parameters.AddWithValue("@Slug", slug);
                     cmd.Parameters.AddWithValue("@IsActive", request.IsActive);
                     cmd.Parameters.AddWithValue("@IsDeleted", request.IsDeleted);

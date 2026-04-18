@@ -30,9 +30,9 @@ namespace elemechWisetrack.DataBaseLayer
                 await con.OpenAsync();
 
                 string addQuery = @"INSERT INTO colors 
-        (id, name, hexcode, isactive, isdeleted, createddate, description, slug) 
+        (id, name, hexcode, isactive, isdeleted, createddate, slug) 
         VALUES 
-        (@Id, @Name, @HexCode, @IsActive, @IsDeleted, @CreatedDate, @Description, @Slug)";
+        (@Id, @Name, @HexCode, @IsActive, @IsDeleted, @CreatedDate, @Slug)";
 
                 Guid colorId = Guid.NewGuid();
 
@@ -44,7 +44,6 @@ namespace elemechWisetrack.DataBaseLayer
                     cmd.Parameters.AddWithValue("@IsActive", request.IsActive);
                     cmd.Parameters.AddWithValue("@IsDeleted", request.IsDeleted);
                     cmd.Parameters.AddWithValue("@CreatedDate", DateTime.UtcNow);
-                    cmd.Parameters.AddWithValue("@Description", request.Description);
                     cmd.Parameters.AddWithValue("@Slug", baseSlug);
 
                     await cmd.ExecuteNonQueryAsync();
