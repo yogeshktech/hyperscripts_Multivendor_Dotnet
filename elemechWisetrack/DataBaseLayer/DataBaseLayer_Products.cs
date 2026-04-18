@@ -2,6 +2,8 @@
 using elemechWisetrack.Models;
 using Npgsql;
 using OfficeOpenXml;
+using System.Linq;
+using System.Text;
 
 namespace elemechWisetrack.DataBaseLayer
 {
@@ -9,6 +11,12 @@ namespace elemechWisetrack.DataBaseLayer
     {
         Task<object> AddProduct(string userEmail, ProductInsertModel request, string slug);
         Task<object> GetProducts();
+        Task<object> GetProductsFiltered(
+            IReadOnlyList<Guid>? brandIds,
+            IReadOnlyList<Guid>? colorIds,
+            IReadOnlyList<Guid>? sizeIds,
+            IReadOnlyList<Guid>? categoryIds,
+            string? search);
         Task<object> GetProductById(Guid id);
         Task<object> GetSoftDeletedProducts();
         Task<object> UpdateProduct(Guid id, ProductInsertModel request, string slug);
@@ -160,113 +168,127 @@ namespace elemechWisetrack.DataBaseLayer
             return new { success = true, message = "Product inserted successfully", id = productId };
         }
 
-        public async Task<object> GetProducts()
-        {
-            using var conn = new NpgsqlConnection(DbConnection);
-            await conn.OpenAsync();
+        public Task<object> GetProducts() =>
+            GetProductsFiltered(null, null, null, null, null);
 
-            string query = @"
+        /// <summary>
+        /// Filters: multi-select uses OR inside each dimension, AND across dimensions.
+        /// Categories: picking a node matches products in that node or any descendant (n-level tree).
+        /// Search: ILIKE across product fields and related labels.
+        /// </summary>
+        public async Task<object> GetProductsFiltered(
+            IReadOnlyList<Guid>? brandIds,
+            IReadOnlyList<Guid>? colorIds,
+            IReadOnlyList<Guid>? sizeIds,
+            IReadOnlyList<Guid>? categoryIds,
+            string? search)
+        {
+            var brands = DistinctGuids(brandIds);
+            var colors = DistinctGuids(colorIds);
+            var sizes = DistinctGuids(sizeIds);
+            var cats = DistinctGuids(categoryIds);
+            string? term = string.IsNullOrWhiteSpace(search) ? null : search.Trim();
+
+            var sql = new StringBuilder(@"
             SELECT p.id, p.name, p.slug, p.shortdescription, p.description, p.categoryid, p.subcategoryid, p.brandid,
                    p.colorid, p.sizeid, p.price, p.discountprice, p.costprice, p.taxpercentage, p.sku, p.stockquantity,
                    p.minstockquantity, p.trackinventory, p.mainimage, p.galleryimages, p.weight, p.length, p.width, p.height,
                    p.metatitle, p.metadescription, p.metakeywords, p.isactive, p.isfeatured, p.isdeleted, p.createdby, p.createddate,
                    COALESCE(NULLIF(TRIM(COALESCE(u.""FirstName"", '') || ' ' || COALESCE(u.""LastName"", '')), ''), u.""UserName"", u.""Email"", '') AS createdbyname,
                    b.name AS brandname, cat.name AS categoryname,
+                   subcat.name AS subcategoryname,
                    c.name AS colorname, c.hexcode AS colorhexcode,
                    s.name AS sizename
             FROM products p
             LEFT JOIN ""AspNetUsers"" u ON u.""Id"" = p.createdby::text
             LEFT JOIN brands b ON b.id = p.brandid
             LEFT JOIN categories cat ON cat.id = p.categoryid
+            LEFT JOIN categories subcat ON subcat.id = p.subcategoryid
             LEFT JOIN colors c ON c.id = p.colorid
             LEFT JOIN sizes s ON s.id = p.sizeid
-            WHERE p.isdeleted = false
-            ORDER BY p.createddate DESC";
+            WHERE p.isdeleted = false ");
 
-            using var cmd = new NpgsqlCommand(query, conn);
+            if (brands.Length > 0)
+                sql.Append(" AND p.brandid = ANY(@brand_ids) ");
+            if (colors.Length > 0)
+                sql.Append(" AND p.colorid = ANY(@color_ids) ");
+            if (sizes.Length > 0)
+                sql.Append(" AND p.sizeid = ANY(@size_ids) ");
+
+            if (cats.Length > 0)
+            {
+                sql.Append(@"
+            AND EXISTS (
+              WITH RECURSIVE descendants AS (
+                SELECT id FROM categories WHERE id = ANY(@category_seed)
+                UNION ALL
+                SELECT c.id FROM categories c INNER JOIN descendants d ON c.parentid = d.id
+              )
+              SELECT 1 FROM descendants x
+              WHERE x.id = p.categoryid OR x.id = p.subcategoryid
+            ) ");
+            }
+
+            if (term != null)
+            {
+                sql.Append(@"
+            AND (
+              p.name ILIKE @search_pat ESCAPE '~'
+              OR COALESCE(p.sku, '') ILIKE @search_pat ESCAPE '~'
+              OR COALESCE(p.shortdescription, '') ILIKE @search_pat ESCAPE '~'
+              OR COALESCE(p.description, '') ILIKE @search_pat ESCAPE '~'
+              OR COALESCE(p.metatitle, '') ILIKE @search_pat ESCAPE '~'
+              OR COALESCE(p.metakeywords, '') ILIKE @search_pat ESCAPE '~'
+              OR COALESCE(b.name, '') ILIKE @search_pat ESCAPE '~'
+              OR COALESCE(cat.name, '') ILIKE @search_pat ESCAPE '~'
+              OR COALESCE(subcat.name, '') ILIKE @search_pat ESCAPE '~'
+              OR COALESCE(c.name, '') ILIKE @search_pat ESCAPE '~'
+              OR COALESCE(s.name, '') ILIKE @search_pat ESCAPE '~'
+            ) ");
+            }
+
+            sql.Append(" ORDER BY p.createddate DESC ");
+
+            using var conn = new NpgsqlConnection(DbConnection);
+            await conn.OpenAsync();
+
+            using var cmd = new NpgsqlCommand(sql.ToString(), conn);
+            if (brands.Length > 0)
+                cmd.Parameters.AddWithValue("@brand_ids", brands);
+            if (colors.Length > 0)
+                cmd.Parameters.AddWithValue("@color_ids", colors);
+            if (sizes.Length > 0)
+                cmd.Parameters.AddWithValue("@size_ids", sizes);
+            if (cats.Length > 0)
+                cmd.Parameters.AddWithValue("@category_seed", cats);
+            if (term != null)
+                cmd.Parameters.AddWithValue("@search_pat", BuildPgLikePattern(term));
+
             using var reader = await cmd.ExecuteReaderAsync();
 
             var products = new List<object>();
             while (await reader.ReadAsync())
-            {
-                products.Add(new
-                {
-                    id = reader["id"],
-                    name = reader["name"],
-                    slug = reader["slug"],
-                    shortdescription = reader["shortdescription"],
-                    description = reader["description"],
-                    categoryid = reader["categoryid"],
-                    subcategoryid = reader["subcategoryid"],
-                    brandid = reader["brandid"],
-                    colorid = reader["colorid"],
-                    sizeid = reader["sizeid"],
-                    brandname = reader["brandname"],
-                    categoryname = reader["categoryname"],
-                    colorname = reader["colorname"],
-                    colorhexcode = reader["colorhexcode"],
-                    sizename = reader["sizename"],
-                    price = reader["price"],
-                    discountprice = reader["discountprice"],
-                    costprice = reader["costprice"],
-                    taxpercentage = reader["taxpercentage"],
-                    sku = reader["sku"],
-                    stockquantity = reader["stockquantity"],
-                    minstockquantity = reader["minstockquantity"],
-                    trackinventory = reader["trackinventory"],
-                    mainimage = reader["mainimage"],
-                    galleryimages = reader["galleryimages"],
-                    weight = reader["weight"],
-                    length = reader["length"],
-                    width = reader["width"],
-                    height = reader["height"],
-                    metatitle = reader["metatitle"],
-                    metadescription = reader["metadescription"],
-                    metakeywords = reader["metakeywords"],
-                    isactive = reader["isactive"],
-                    isfeatured = reader["isfeatured"],
-                    isdeleted = reader["isdeleted"],
-                    createdby = reader["createdby"],
-                    createdtime = reader["createddate"],
-                    createdbyname = reader["createdbyname"]
-                });
-            }
+                products.Add(MapProductListRow(reader));
 
             return new { success = true, data = products };
         }
 
-        public async Task<object> GetProductById(Guid id)
+        private static Guid[] DistinctGuids(IReadOnlyList<Guid>? ids)
         {
-            using var conn = new NpgsqlConnection(DbConnection);
-            await conn.OpenAsync();
+            if (ids == null || ids.Count == 0)
+                return Array.Empty<Guid>();
+            return ids.Distinct().ToArray();
+        }
 
-            string query = @"
-            SELECT p.id, p.name, p.slug, p.shortdescription, p.description, p.categoryid, p.subcategoryid, p.brandid,
-                   p.colorid, p.sizeid, p.price, p.discountprice, p.costprice, p.taxpercentage, p.sku, p.stockquantity,
-                   p.minstockquantity, p.trackinventory, p.mainimage, p.galleryimages, p.weight, p.length, p.width, p.height,
-                   p.metatitle, p.metadescription, p.metakeywords, p.isactive, p.isfeatured, p.isdeleted, p.createdby, p.createddate,
-                   COALESCE(NULLIF(TRIM(COALESCE(u.""FirstName"", '') || ' ' || COALESCE(u.""LastName"", '')), ''), u.""UserName"", u.""Email"", '') AS createdbyname,
-                   b.name AS brandname, cat.name AS categoryname,
-                   c.name AS colorname, c.hexcode AS colorhexcode,
-                   s.name AS sizename
-            FROM products p
-            LEFT JOIN ""AspNetUsers"" u ON u.""Id"" = p.createdby::text
-            LEFT JOIN brands b ON b.id = p.brandid
-            LEFT JOIN categories cat ON cat.id = p.categoryid
-            LEFT JOIN colors c ON c.id = p.colorid
-            LEFT JOIN sizes s ON s.id = p.sizeid
-            WHERE p.id = @Id AND p.isdeleted = false";
+        private static string BuildPgLikePattern(string term)
+        {
+            var t = term.Trim();
+            var escaped = t.Replace("~", "~~").Replace("%", "~%").Replace("_", "~_");
+            return "%" + escaped + "%";
+        }
 
-            using var cmd = new NpgsqlCommand(query, conn);
-            cmd.Parameters.AddWithValue("@Id", id);
-
-            using var reader = await cmd.ExecuteReaderAsync();
-            if (!await reader.ReadAsync())
-            {
-                return new { success = false, message = "Product not found" };
-            }
-
-            var product = new
+        private static object MapProductListRow(NpgsqlDataReader reader) =>
+            new
             {
                 id = reader["id"],
                 name = reader["name"],
@@ -280,6 +302,7 @@ namespace elemechWisetrack.DataBaseLayer
                 sizeid = reader["sizeid"],
                 brandname = reader["brandname"],
                 categoryname = reader["categoryname"],
+                subcategoryname = reader["subcategoryname"],
                 colorname = reader["colorname"],
                 colorhexcode = reader["colorhexcode"],
                 sizename = reader["sizename"],
@@ -308,6 +331,41 @@ namespace elemechWisetrack.DataBaseLayer
                 createdbyname = reader["createdbyname"]
             };
 
+        public async Task<object> GetProductById(Guid id)
+        {
+            using var conn = new NpgsqlConnection(DbConnection);
+            await conn.OpenAsync();
+
+            string query = @"
+            SELECT p.id, p.name, p.slug, p.shortdescription, p.description, p.categoryid, p.subcategoryid, p.brandid,
+                   p.colorid, p.sizeid, p.price, p.discountprice, p.costprice, p.taxpercentage, p.sku, p.stockquantity,
+                   p.minstockquantity, p.trackinventory, p.mainimage, p.galleryimages, p.weight, p.length, p.width, p.height,
+                   p.metatitle, p.metadescription, p.metakeywords, p.isactive, p.isfeatured, p.isdeleted, p.createdby, p.createddate,
+                   COALESCE(NULLIF(TRIM(COALESCE(u.""FirstName"", '') || ' ' || COALESCE(u.""LastName"", '')), ''), u.""UserName"", u.""Email"", '') AS createdbyname,
+                   b.name AS brandname, cat.name AS categoryname,
+                   subcat.name AS subcategoryname,
+                   c.name AS colorname, c.hexcode AS colorhexcode,
+                   s.name AS sizename
+            FROM products p
+            LEFT JOIN ""AspNetUsers"" u ON u.""Id"" = p.createdby::text
+            LEFT JOIN brands b ON b.id = p.brandid
+            LEFT JOIN categories cat ON cat.id = p.categoryid
+            LEFT JOIN categories subcat ON subcat.id = p.subcategoryid
+            LEFT JOIN colors c ON c.id = p.colorid
+            LEFT JOIN sizes s ON s.id = p.sizeid
+            WHERE p.id = @Id AND p.isdeleted = false";
+
+            using var cmd = new NpgsqlCommand(query, conn);
+            cmd.Parameters.AddWithValue("@Id", id);
+
+            using var reader = await cmd.ExecuteReaderAsync();
+            if (!await reader.ReadAsync())
+            {
+                return new { success = false, message = "Product not found" };
+            }
+
+            var product = MapProductListRow(reader);
+
             return new { success = true, data = product };
         }
 
@@ -323,12 +381,14 @@ namespace elemechWisetrack.DataBaseLayer
                    p.metatitle, p.metadescription, p.metakeywords, p.isactive, p.isfeatured, p.isdeleted, p.createdby, p.createddate,
                    COALESCE(NULLIF(TRIM(COALESCE(u.""FirstName"", '') || ' ' || COALESCE(u.""LastName"", '')), ''), u.""UserName"", u.""Email"", '') AS createdbyname,
                    b.name AS brandname, cat.name AS categoryname,
+                   subcat.name AS subcategoryname,
                    c.name AS colorname, c.hexcode AS colorhexcode,
                    s.name AS sizename
             FROM products p
             LEFT JOIN ""AspNetUsers"" u ON u.""Id"" = p.createdby::text
             LEFT JOIN brands b ON b.id = p.brandid
             LEFT JOIN categories cat ON cat.id = p.categoryid
+            LEFT JOIN categories subcat ON subcat.id = p.subcategoryid
             LEFT JOIN colors c ON c.id = p.colorid
             LEFT JOIN sizes s ON s.id = p.sizeid
             WHERE p.isdeleted = true
@@ -339,49 +399,7 @@ namespace elemechWisetrack.DataBaseLayer
 
             var products = new List<object>();
             while (await reader.ReadAsync())
-            {
-                products.Add(new
-                {
-                    id = reader["id"],
-                    name = reader["name"],
-                    slug = reader["slug"],
-                    shortdescription = reader["shortdescription"],
-                    description = reader["description"],
-                    categoryid = reader["categoryid"],
-                    subcategoryid = reader["subcategoryid"],
-                    brandid = reader["brandid"],
-                    colorid = reader["colorid"],
-                    sizeid = reader["sizeid"],
-                    brandname = reader["brandname"],
-                    categoryname = reader["categoryname"],
-                    colorname = reader["colorname"],
-                    colorhexcode = reader["colorhexcode"],
-                    sizename = reader["sizename"],
-                    price = reader["price"],
-                    discountprice = reader["discountprice"],
-                    costprice = reader["costprice"],
-                    taxpercentage = reader["taxpercentage"],
-                    sku = reader["sku"],
-                    stockquantity = reader["stockquantity"],
-                    minstockquantity = reader["minstockquantity"],
-                    trackinventory = reader["trackinventory"],
-                    mainimage = reader["mainimage"],
-                    galleryimages = reader["galleryimages"],
-                    weight = reader["weight"],
-                    length = reader["length"],
-                    width = reader["width"],
-                    height = reader["height"],
-                    metatitle = reader["metatitle"],
-                    metadescription = reader["metadescription"],
-                    metakeywords = reader["metakeywords"],
-                    isactive = reader["isactive"],
-                    isfeatured = reader["isfeatured"],
-                    isdeleted = reader["isdeleted"],
-                    createdby = reader["createdby"],
-                    createdtime = reader["createddate"],
-                    createdbyname = reader["createdbyname"]
-                });
-            }
+                products.Add(MapProductListRow(reader));
 
             return new { success = true, data = products };
         }

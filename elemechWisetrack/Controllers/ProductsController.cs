@@ -3,6 +3,7 @@ using elemechWisetrack.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using System.Security.Claims;
+using System.Linq;
 
 namespace elemechWisetrack.Controllers
 {
@@ -30,10 +31,52 @@ namespace elemechWisetrack.Controllers
 
         [HttpGet("list")]
         [AllowAnonymous]
-        public async Task<IActionResult> Read()
+        public async Task<IActionResult> Read([FromQuery] ProductListFilters? filters = null)
         {
-            var result = await _businessLayer.GetProducts();
+            filters ??= new ProductListFilters();
+
+            var brandIds = MergeGuidFilters(filters.BrandIds, filters.Brands);
+            var colorIds = MergeGuidFilters(filters.ColorIds, filters.Colors);
+            var sizeIds = MergeGuidFilters(filters.SizeIds, filters.Sizes);
+            var categoryIds = MergeGuidFilters(filters.CategoryIds, filters.Categories);
+
+            string? search = string.IsNullOrWhiteSpace(filters.Search)
+                ? null
+                : filters.Search.Trim();
+            if (search == null && !string.IsNullOrWhiteSpace(filters.Q))
+                search = filters.Q.Trim();
+
+            var result = await _businessLayer.GetProductsFiltered(
+                brandIds,
+                colorIds,
+                sizeIds,
+                categoryIds,
+                search);
+
             return Ok(result);
+        }
+
+        private static Guid[] MergeGuidFilters(IEnumerable<Guid>? list, string? commaSeparated)
+        {
+            var set = new HashSet<Guid>();
+            if (list != null)
+            {
+                foreach (var g in list)
+                    set.Add(g);
+            }
+
+            if (!string.IsNullOrWhiteSpace(commaSeparated))
+            {
+                foreach (var part in commaSeparated.Split(
+                             ',',
+                             StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+                {
+                    if (Guid.TryParse(part, out var id))
+                        set.Add(id);
+                }
+            }
+
+            return set.Count == 0 ? Array.Empty<Guid>() : set.ToArray();
         }
 
         /// <summary>Single product for store / PDP (non-deleted only).</summary>

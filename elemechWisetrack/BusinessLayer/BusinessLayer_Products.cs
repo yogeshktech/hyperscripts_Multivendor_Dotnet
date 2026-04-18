@@ -10,6 +10,12 @@ namespace elemechWisetrack.BusinessLayer
     {
         Task<object> AddProduct(string userEmail, ProductInsertModel request);
         Task<object> GetProducts();
+        Task<object> GetProductsFiltered(
+            IReadOnlyList<Guid>? brandIds,
+            IReadOnlyList<Guid>? colorIds,
+            IReadOnlyList<Guid>? sizeIds,
+            IReadOnlyList<Guid>? categoryIds,
+            string? search);
         Task<object> GetProductById(Guid id);
         Task<object> GetSoftDeletedProducts();
         Task<object> UpdateProduct(Guid id, ProductInsertModel request);
@@ -35,6 +41,21 @@ namespace elemechWisetrack.BusinessLayer
         public async Task<object> GetProducts()
         {
             return await _dataBaseLayer.GetProducts();
+        }
+
+        public async Task<object> GetProductsFiltered(
+            IReadOnlyList<Guid>? brandIds,
+            IReadOnlyList<Guid>? colorIds,
+            IReadOnlyList<Guid>? sizeIds,
+            IReadOnlyList<Guid>? categoryIds,
+            string? search)
+        {
+            return await _dataBaseLayer.GetProductsFiltered(
+                brandIds,
+                colorIds,
+                sizeIds,
+                categoryIds,
+                search);
         }
 
         public async Task<object> GetProductById(Guid id)
