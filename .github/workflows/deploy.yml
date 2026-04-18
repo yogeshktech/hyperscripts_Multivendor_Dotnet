@@ -7,30 +7,9 @@ on:
   workflow_dispatch:
 
 jobs:
-  build:
-    name: Build .NET project
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup .NET SDK
-        uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 9.0.x
-
-      - name: Restore dependencies
-        run: dotnet restore ./elemechWisetrack/elemechWisetrack.csproj
-
-      - name: Build project
-        run: dotnet build ./elemechWisetrack/elemechWisetrack.csproj -c Release --no-restore
-
   deploy:
     name: Deploy to VPS
     runs-on: ubuntu-latest
-    needs: build
-    if: github.ref == 'refs/heads/main'
 
     steps:
       - name: Deploy over SSH
@@ -47,35 +26,17 @@ jobs:
             BASE_DIR="/var/www/elemech_api"
             APP_DIR="/var/www/elemech_api/elemechWisetrack"
             PUBLISH_DIR="/var/www/elemech_api/publish"
-            PROCESS_NAME="elemechWisetrack"
 
-            if [ ! -d "$BASE_DIR/.git" ]; then
-              echo "Repository not found in $BASE_DIR. Clone it first."
-              exit 1
-            fi
-
+            echo "===> Pull latest code"
             cd "$BASE_DIR"
             git pull origin main
 
-            EXISTING_PID=$(pgrep -f "$PROCESS_NAME" || true)
-            if [ -n "$EXISTING_PID" ]; then
-              echo "Stopping running process: $EXISTING_PID"
-              kill -9 $EXISTING_PID || true
-            fi
-
+            echo "===> Build & Publish"
             cd "$APP_DIR"
             dotnet restore
-            dotnet build -c Release
             dotnet publish -c Release -o "$PUBLISH_DIR"
 
-            cd "$PUBLISH_DIR"
-            nohup dotnet elemechWisetrack.dll > /var/log/elemechWisetrack.log 2>&1 &
+            echo "===> Restart service"
+            systemctl restart elemech
 
-            sleep 2
-            NEW_PID=$(pgrep -f "$PROCESS_NAME" || true)
-            if [ -z "$NEW_PID" ]; then
-              echo "App failed to start."
-              exit 1
-            fi
-
-            echo "App started with PID: $NEW_PID"
+            echo "===> Deployment successful"
