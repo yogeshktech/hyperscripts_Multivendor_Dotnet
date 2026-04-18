@@ -1,10 +1,13 @@
-﻿using HyperDroid.CloudKit;
+﻿using Amazon.S3;
+using HyperDroid.CloudKit;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using POPI_TRACKER_BACKEND.S3Services;
 using System;
 using System.IO;
+using System.Net;
 using System.Net.Sockets;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace CareerCracker.S3Services
@@ -75,6 +78,39 @@ namespace CareerCracker.S3Services
                 return $"{baseUrl}/{key}";
 
             return $"{baseUrl}/{bucket}/{key}";
+        }
+
+        /// <summary>
+        /// Fetches an object by S3 key for HTTP serving (e.g. GET /multivendor/{key} proxied from the API host).
+        /// </summary>
+        public static async Task<(byte[] Bytes, string ContentType)?> TryDownloadObjectByKeyAsync(
+            string objectKey,
+            CancellationToken cancellationToken = default)
+        {
+            if (string.IsNullOrWhiteSpace(objectKey) ||
+                objectKey.Contains("..", StringComparison.Ordinal))
+                return null;
+
+            objectKey = objectKey.TrimStart('/');
+
+            using var client = CreateClient();
+            if (client == null) return null;
+
+            try
+            {
+                var bytes = await client.DownloadBytesAsync(objectKey, cancellationToken);
+                var ext = Path.GetExtension(objectKey);
+                var contentType = MimeTypes.GetMimeType(ext);
+                return (bytes, contentType);
+            }
+            catch (AmazonS3Exception ex) when (ex.StatusCode == HttpStatusCode.NotFound)
+            {
+                return null;
+            }
+            catch (Exception ex) when (LooksLikeConnectionFailure(ex))
+            {
+                throw;
+            }
         }
 
         public static async Task<string?> UploadFileAsync(IFormFile file, string folderPrefix = "uploads")

@@ -137,6 +137,19 @@ app.UseAuthorization();
 
 //app.MapStaticAssets();
 
+// Public files stored in MinIO: URLs are https://api.../multivendor/{bucketPrefix}/... — stream from S3 here
+app.MapGet("/multivendor/{**key}", async (string key, CancellationToken ct) =>
+{
+    if (string.IsNullOrWhiteSpace(key))
+        return Results.BadRequest();
+
+    var file = await S3StorageHelper.TryDownloadObjectByKeyAsync(key, ct);
+    if (file == null)
+        return Results.NotFound();
+
+    return Results.File(file.Value.Bytes, file.Value.ContentType, enableRangeProcessing: false);
+}).AllowAnonymous();
+
 // Default route
 app.MapControllerRoute(
     name: "default",
