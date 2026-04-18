@@ -87,7 +87,6 @@ namespace elemechWisetrack.DataBaseLayer
 
                 string query = @"UPDATE sizes
                          SET name=@Name,
-                             description=@Description,
                              slug=@Slug,
                              updateddate=@UpdatedDate
                          WHERE id=@Id";
@@ -96,7 +95,6 @@ namespace elemechWisetrack.DataBaseLayer
                 {
                     cmd.Parameters.AddWithValue("@Id", id);
                     cmd.Parameters.AddWithValue("@Name", request.Name);
-                    cmd.Parameters.AddWithValue("@Description", request.Description ?? "");
                     cmd.Parameters.AddWithValue("@Slug", slug);
                     cmd.Parameters.AddWithValue("@UpdatedDate", DateTime.UtcNow);
 

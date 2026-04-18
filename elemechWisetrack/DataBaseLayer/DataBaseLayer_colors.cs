@@ -104,7 +104,6 @@ namespace elemechWisetrack.DataBaseLayer
                                    hexcode = @HexCode,
                                    isactive = @IsActive,
                                    isdeleted = @IsDeleted,
-                                   description = @Description,
                                    slug = @Slug,
                                    createddate = @UpdatedDate
                                WHERE id = @Id";
@@ -116,7 +115,6 @@ namespace elemechWisetrack.DataBaseLayer
                     cmd.Parameters.AddWithValue("@HexCode", request.HexCode);
                     cmd.Parameters.AddWithValue("@IsActive", request.IsActive);
                     cmd.Parameters.AddWithValue("@IsDeleted", request.IsDeleted);
-                    cmd.Parameters.AddWithValue("@Description", request.Description);
                     cmd.Parameters.AddWithValue("@Slug", baseSlug);
                     cmd.Parameters.AddWithValue("@UpdatedDate", DateTime.UtcNow);
 
