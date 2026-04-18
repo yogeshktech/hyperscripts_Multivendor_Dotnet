@@ -9,6 +9,7 @@ namespace elemechWisetrack.DataBaseLayer
     {
         Task<object> AddProduct(string userEmail, ProductInsertModel request, string slug);
         Task<object> GetProducts();
+        Task<object> GetProductById(Guid id);
         Task<object> GetSoftDeletedProducts();
         Task<object> UpdateProduct(Guid id, ProductInsertModel request, string slug);
         Task<object> SoftDeleteProduct(Guid id);
@@ -232,6 +233,82 @@ namespace elemechWisetrack.DataBaseLayer
             }
 
             return new { success = true, data = products };
+        }
+
+        public async Task<object> GetProductById(Guid id)
+        {
+            using var conn = new NpgsqlConnection(DbConnection);
+            await conn.OpenAsync();
+
+            string query = @"
+            SELECT p.id, p.name, p.slug, p.shortdescription, p.description, p.categoryid, p.subcategoryid, p.brandid,
+                   p.colorid, p.sizeid, p.price, p.discountprice, p.costprice, p.taxpercentage, p.sku, p.stockquantity,
+                   p.minstockquantity, p.trackinventory, p.mainimage, p.galleryimages, p.weight, p.length, p.width, p.height,
+                   p.metatitle, p.metadescription, p.metakeywords, p.isactive, p.isfeatured, p.isdeleted, p.createdby, p.createddate,
+                   COALESCE(NULLIF(TRIM(COALESCE(u.""FirstName"", '') || ' ' || COALESCE(u.""LastName"", '')), ''), u.""UserName"", u.""Email"", '') AS createdbyname,
+                   b.name AS brandname, cat.name AS categoryname,
+                   c.name AS colorname, c.hexcode AS colorhexcode,
+                   s.name AS sizename
+            FROM products p
+            LEFT JOIN ""AspNetUsers"" u ON u.""Id"" = p.createdby::text
+            LEFT JOIN brands b ON b.id = p.brandid
+            LEFT JOIN categories cat ON cat.id = p.categoryid
+            LEFT JOIN colors c ON c.id = p.colorid
+            LEFT JOIN sizes s ON s.id = p.sizeid
+            WHERE p.id = @Id AND p.isdeleted = false";
+
+            using var cmd = new NpgsqlCommand(query, conn);
+            cmd.Parameters.AddWithValue("@Id", id);
+
+            using var reader = await cmd.ExecuteReaderAsync();
+            if (!await reader.ReadAsync())
+            {
+                return new { success = false, message = "Product not found" };
+            }
+
+            var product = new
+            {
+                id = reader["id"],
+                name = reader["name"],
+                slug = reader["slug"],
+                shortdescription = reader["shortdescription"],
+                description = reader["description"],
+                categoryid = reader["categoryid"],
+                subcategoryid = reader["subcategoryid"],
+                brandid = reader["brandid"],
+                colorid = reader["colorid"],
+                sizeid = reader["sizeid"],
+                brandname = reader["brandname"],
+                categoryname = reader["categoryname"],
+                colorname = reader["colorname"],
+                colorhexcode = reader["colorhexcode"],
+                sizename = reader["sizename"],
+                price = reader["price"],
+                discountprice = reader["discountprice"],
+                costprice = reader["costprice"],
+                taxpercentage = reader["taxpercentage"],
+                sku = reader["sku"],
+                stockquantity = reader["stockquantity"],
+                minstockquantity = reader["minstockquantity"],
+                trackinventory = reader["trackinventory"],
+                mainimage = reader["mainimage"],
+                galleryimages = reader["galleryimages"],
+                weight = reader["weight"],
+                length = reader["length"],
+                width = reader["width"],
+                height = reader["height"],
+                metatitle = reader["metatitle"],
+                metadescription = reader["metadescription"],
+                metakeywords = reader["metakeywords"],
+                isactive = reader["isactive"],
+                isfeatured = reader["isfeatured"],
+                isdeleted = reader["isdeleted"],
+                createdby = reader["createdby"],
+                createdtime = reader["createddate"],
+                createdbyname = reader["createdbyname"]
+            };
+
+            return new { success = true, data = product };
         }
 
         public async Task<object> GetSoftDeletedProducts()

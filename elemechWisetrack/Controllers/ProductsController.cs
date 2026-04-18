@@ -36,6 +36,15 @@ namespace elemechWisetrack.Controllers
             return Ok(result);
         }
 
+        /// <summary>Single product for store / PDP (non-deleted only).</summary>
+        [HttpGet("detail/{id:guid}")]
+        [AllowAnonymous]
+        public async Task<IActionResult> GetDetail(Guid id)
+        {
+            var result = await _businessLayer.GetProductById(id);
+            return Ok(result);
+        }
+
         [HttpGet("softdeleted-list")]
         public async Task<IActionResult> SoftDeletedList()
         {
