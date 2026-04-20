@@ -1,4 +1,5 @@
 ﻿using elemechWisetrack.Areas.Identity.Data;
+using elemechWisetrack.Models;
 using Microsoft.AspNetCore.Identity;
 
 namespace elemechWisetrack.BusinessLayer
@@ -13,6 +14,8 @@ namespace elemechWisetrack.BusinessLayer
         Task<object> GetAllUsersByRole();
         Task<object> AddVendorReviewRemark(string userId, string adminEmail, string message);
         Task<object> GetVendorDetailsById(string userId);
+        Task<object> GetVendorProfileByEmail(string userEmail);
+        Task<object> UpdateVendorProfileByEmail(string userEmail, VendorProfileUpdateRequest request);
     }
 
     public partial interface IBusinessLayer : IBusinessLayer_Admin
@@ -215,6 +218,16 @@ namespace elemechWisetrack.BusinessLayer
         public async Task<object> GetVendorDetailsById(string userId)
         {
             return await _dataBaseLayer.GetVendorDetailsById(userId);
+        }
+
+        public async Task<object> GetVendorProfileByEmail(string userEmail)
+        {
+            return await _dataBaseLayer.GetVendorProfileByEmail(userEmail);
+        }
+
+        public async Task<object> UpdateVendorProfileByEmail(string userEmail, VendorProfileUpdateRequest request)
+        {
+            return await _dataBaseLayer.UpdateVendorProfileByEmail(userEmail, request);
         }
     }
 }

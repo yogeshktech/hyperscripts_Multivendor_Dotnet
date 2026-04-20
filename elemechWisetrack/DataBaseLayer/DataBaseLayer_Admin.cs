@@ -1,4 +1,5 @@
 ﻿using Npgsql;
+using elemechWisetrack.Models;
 
 namespace elemechWisetrack.DataBaseLayer
 {
@@ -10,6 +11,8 @@ namespace elemechWisetrack.DataBaseLayer
         Task<object> GetAllUsersByRole();
         Task<object> AddVendorReviewRemark(string userId, string adminEmail, string message);
         Task<object> GetVendorDetailsById(string userId);
+        Task<object> GetVendorProfileByEmail(string userEmail);
+        Task<object> UpdateVendorProfileByEmail(string userEmail, VendorProfileUpdateRequest request);
 
     }
 
@@ -456,6 +459,115 @@ namespace elemechWisetrack.DataBaseLayer
                         BusinessDetails = business,
                         BankDetails = bank
                     }
+                };
+            }
+            catch (Exception ex)
+            {
+                return new
+                {
+                    success = false,
+                    message = ex.InnerException?.Message ?? ex.Message
+                };
+            }
+        }
+
+        public async Task<object> GetVendorProfileByEmail(string userEmail)
+        {
+            if (string.IsNullOrWhiteSpace(userEmail))
+                return new { success = false, message = "Vendor email is required" };
+
+            try
+            {
+                using var conn = new NpgsqlConnection(DbConnection);
+                await conn.OpenAsync();
+
+                const string query = @"
+                SELECT
+                    ""Id"",
+                    ""Email"",
+                    ""FirstName"",
+                    ""LastName"",
+                    ""PhoneNumber"",
+                    ""address"",
+                    ""Status"",
+                    ""IsVendor""
+                FROM ""AspNetUsers""
+                WHERE ""Email"" = @Email
+                LIMIT 1;";
+
+                using var cmd = new NpgsqlCommand(query, conn);
+                cmd.Parameters.AddWithValue("@Email", userEmail);
+                using var reader = await cmd.ExecuteReaderAsync();
+
+                if (!await reader.ReadAsync())
+                    return new { success = false, message = "Vendor not found" };
+
+                return new
+                {
+                    success = true,
+                    data = new
+                    {
+                        VendorId = reader["Id"]?.ToString(),
+                        Email = reader["Email"]?.ToString(),
+                        FirstName = reader["FirstName"]?.ToString(),
+                        LastName = reader["LastName"]?.ToString(),
+                        PhoneNumber = reader["PhoneNumber"]?.ToString(),
+                        Address = reader["address"]?.ToString(),
+                        Status = reader["Status"]?.ToString(),
+                        IsVendor = reader["IsVendor"] != DBNull.Value && (bool)reader["IsVendor"]
+                    }
+                };
+            }
+            catch (Exception ex)
+            {
+                return new
+                {
+                    success = false,
+                    message = ex.InnerException?.Message ?? ex.Message
+                };
+            }
+        }
+
+        public async Task<object> UpdateVendorProfileByEmail(string userEmail, VendorProfileUpdateRequest request)
+        {
+            if (string.IsNullOrWhiteSpace(userEmail))
+                return new { success = false, message = "Vendor email is required" };
+
+            if (request == null)
+                return new { success = false, message = "Profile payload is required" };
+
+            try
+            {
+                using var conn = new NpgsqlConnection(DbConnection);
+                await conn.OpenAsync();
+
+                const string query = @"
+                UPDATE ""AspNetUsers""
+                SET
+                    ""FirstName"" = COALESCE(@FirstName, ""FirstName""),
+                    ""LastName"" = COALESCE(@LastName, ""LastName""),
+                    ""PhoneNumber"" = COALESCE(@PhoneNumber, ""PhoneNumber""),
+                    ""address"" = COALESCE(@Address, ""address"")
+                WHERE ""Email"" = @Email
+                  AND ""IsVendor"" = true
+                RETURNING ""Id"";";
+
+                using var cmd = new NpgsqlCommand(query, conn);
+                cmd.Parameters.AddWithValue("@FirstName", (object?)request.FirstName ?? DBNull.Value);
+                cmd.Parameters.AddWithValue("@LastName", (object?)request.LastName ?? DBNull.Value);
+                cmd.Parameters.AddWithValue("@PhoneNumber", (object?)request.PhoneNumber ?? DBNull.Value);
+                cmd.Parameters.AddWithValue("@Address", (object?)request.Address ?? DBNull.Value);
+                cmd.Parameters.AddWithValue("@Email", userEmail);
+
+                var updatedId = await cmd.ExecuteScalarAsync();
+                if (updatedId == null)
+                    return new { success = false, message = "Vendor not found" };
+
+                return new
+                {
+                    success = true,
+                    message = "Vendor profile updated successfully",
+                    vendorId = updatedId.ToString()
                 };
             }
             catch (Exception ex)

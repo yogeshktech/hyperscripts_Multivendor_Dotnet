@@ -195,6 +195,38 @@ namespace elemechWisetrack.Controllers
             return Ok(result);
         }
 
+        [Authorize]
+        [HttpGet("vendor/profile")]
+        public async Task<IActionResult> GetVendorProfile()
+        {
+            var userEmail =
+                User.FindFirst(ClaimTypes.Email)?.Value ??
+                User.FindFirst("email")?.Value ??
+                User.FindFirst("UserEmail")?.Value;
+
+            if (string.IsNullOrWhiteSpace(userEmail))
+                return Unauthorized(new { success = false, message = "Vendor email not found in token" });
+
+            var result = await _businessLayer.GetVendorProfileByEmail(userEmail);
+            return Ok(result);
+        }
+
+        [Authorize]
+        [HttpPut("vendor/profile")]
+        public async Task<IActionResult> UpdateVendorProfile([FromBody] VendorProfileUpdateRequest request)
+        {
+            var userEmail =
+                User.FindFirst(ClaimTypes.Email)?.Value ??
+                User.FindFirst("email")?.Value ??
+                User.FindFirst("UserEmail")?.Value;
+
+            if (string.IsNullOrWhiteSpace(userEmail))
+                return Unauthorized(new { success = false, message = "Vendor email not found in token" });
+
+            var result = await _businessLayer.UpdateVendorProfileByEmail(userEmail, request);
+            return Ok(result);
+        }
+
 
         [Route("login")]
         [AllowAnonymous]
@@ -260,6 +292,7 @@ namespace elemechWisetrack.Controllers
                 new Claim("LastName", userInfo.LastName),
                 new Claim("UserOrg", userInfo.OrgId),
                 new Claim("AccessKey", userInfo.AccessKey),
+                new Claim("VendorId", userInfo.Id ?? ""),
                 new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
                 new Claim(JwtRegisteredClaimNames.Iat, ((DateTimeOffset)DateTime.Now).ToUnixTimeSeconds().ToString(), ClaimValueTypes.Integer64)
             };

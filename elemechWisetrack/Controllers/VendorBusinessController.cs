@@ -24,7 +24,7 @@ namespace elemechWisetrack.Controllers
         {
             if (request == null) 
             {
-                BadRequest(" Some fields are required");
+                return BadRequest(" Some fields are required");
             }
 
 
@@ -104,7 +104,7 @@ namespace elemechWisetrack.Controllers
         {
             if (request == null)
             {
-                BadRequest(" Some fields are required");
+                return BadRequest(" Some fields are required");
             }
 
 

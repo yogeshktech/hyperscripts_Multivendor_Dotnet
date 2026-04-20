@@ -25,7 +25,10 @@ namespace elemechWisetrack.Controllers
         {
             try
             {
-                var userId = User.FindFirst(ClaimTypes.Email)?.Value;
+                var userId =
+                    User.FindFirst(ClaimTypes.Email)?.Value ??
+                    User.FindFirst("email")?.Value ??
+                    User.FindFirst("UserEmail")?.Value;
 
                 if (string.IsNullOrWhiteSpace(request.BankName) ||
                     string.IsNullOrWhiteSpace(request.AccountHolderName) ||
@@ -53,7 +56,16 @@ namespace elemechWisetrack.Controllers
         [HttpGet]
         public async Task<IActionResult> GetBankDetailByUserId(string userId)
         {
-            
+            var loggedInUserId =
+                User.FindFirst("VendorId")?.Value ??
+                User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
+            if (string.IsNullOrWhiteSpace(loggedInUserId))
+            {
+                return Unauthorized(new { Success = false, Message = "Vendor identity not found in token" });
+            }
+
+            userId = loggedInUserId;
 
             try
             {
@@ -144,9 +156,9 @@ namespace elemechWisetrack.Controllers
         [HttpDelete]
         public async Task<IActionResult>DeleteVendorBankDetail(int bankId)
         {
-            if (bankId !=0)
+            if (bankId <= 0)
             {
-                BadRequest("Bank detail not found!");
+                return BadRequest("Bank detail not found!");
             }
 
             try

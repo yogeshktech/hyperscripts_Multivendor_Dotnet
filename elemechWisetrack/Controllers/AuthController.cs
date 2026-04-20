@@ -107,6 +107,7 @@ namespace elemechWisetrack.Controllers
     new Claim("UserOrg", userInfo.OrgId ?? ""),
     new Claim("AccessKey", userInfo.AccessKey ?? ""),
     new Claim("Status", userInfo.Status ?? ""),
+    new Claim("VendorId", userInfo.Id ?? ""),
     new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
     new Claim(
         JwtRegisteredClaimNames.Iat,

@@ -88,6 +88,15 @@ namespace elemechWisetrack.Controllers
             return Ok(result);
         }
 
+        /// <summary>Related products (same brand and/or category/subcategory), excludes current item.</summary>
+        [HttpGet("related/{id:guid}")]
+        [AllowAnonymous]
+        public async Task<IActionResult> GetRelated(Guid id, [FromQuery] int limit = 12)
+        {
+            var result = await _businessLayer.GetRelatedProducts(id, limit);
+            return Ok(result);
+        }
+
         [HttpGet("softdeleted-list")]
         public async Task<IActionResult> SoftDeletedList()
         {

@@ -50,7 +50,89 @@ namespace elemechWisetrack.DataBaseLayer
                         vendorId = result.ToString();
                     }
 
-                    // ✅ 2. Insert Business Detail
+                    // ✅ 2. Upsert Business Detail by VendorId
+                    const string existingQuery = @"
+            SELECT ""Id""
+            FROM ""VendorBusinessDetails""
+            WHERE ""VendorId"" = @VendorId
+            ORDER BY ""CreatedAt"" DESC
+            LIMIT 1;";
+
+                    object? existingBusinessId = null;
+                    using (var existingCmd = new NpgsqlCommand(existingQuery, conn))
+                    {
+                        existingCmd.Parameters.AddWithValue("@VendorId", vendorId);
+                        existingBusinessId = await existingCmd.ExecuteScalarAsync();
+                    }
+
+                    if (existingBusinessId != null)
+                    {
+                        string updateQuery = @"
+            UPDATE ""VendorBusinessDetails""
+            SET
+                ""BusinessName"" = @BusinessName,
+                ""BusinessType"" = @BusinessType,
+                ""BusinessCategory"" = @BusinessCategory,
+                ""BusinessDescription"" = @BusinessDescription,
+                ""GSTNumber"" = @GSTNumber,
+                ""PANNumber"" = @PANNumber,
+                ""CINNumber"" = @CINNumber,
+                ""UdyamRegistrationNumber"" = @UdyamRegistrationNumber,
+                ""AddressLine1"" = @AddressLine1,
+                ""AddressLine2"" = @AddressLine2,
+                ""City"" = @City,
+                ""State"" = @State,
+                ""Country"" = @Country,
+                ""Pincode"" = @Pincode,
+                ""BusinessEmail"" = @BusinessEmail,
+                ""BusinessPhone"" = @BusinessPhone,
+                ""AlternatePhone"" = @AlternatePhone,
+                ""WebsiteUrl"" = @WebsiteUrl,
+                ""GSTDocumentUrl"" = @GSTDocumentUrl,
+                ""PANDocumentUrl"" = @PANDocumentUrl,
+                ""CINCertificateUrl"" = @CINCertificateUrl,
+                ""BusinessLogoUrl"" = @BusinessLogoUrl,
+                ""UpdatedAt"" = @UpdatedAt
+            WHERE ""Id"" = @Id
+              AND ""VendorId"" = @VendorId;";
+
+                        using (var cmd = new NpgsqlCommand(updateQuery, conn))
+                        {
+                            cmd.Parameters.AddWithValue("@Id", Guid.Parse(existingBusinessId.ToString()!));
+                            cmd.Parameters.AddWithValue("@VendorId", vendorId);
+                            cmd.Parameters.AddWithValue("@BusinessName", request.BusinessName ?? (object)DBNull.Value);
+                            cmd.Parameters.AddWithValue("@BusinessType", request.BusinessType ?? (object)DBNull.Value);
+                            cmd.Parameters.AddWithValue("@BusinessCategory", request.BusinessCategory ?? (object)DBNull.Value);
+                            cmd.Parameters.AddWithValue("@BusinessDescription", request.BusinessDescription ?? (object)DBNull.Value);
+                            cmd.Parameters.AddWithValue("@GSTNumber", request.GSTNumber ?? (object)DBNull.Value);
+                            cmd.Parameters.AddWithValue("@PANNumber", request.PANNumber ?? (object)DBNull.Value);
+                            cmd.Parameters.AddWithValue("@CINNumber", request.CINNumber ?? (object)DBNull.Value);
+                            cmd.Parameters.AddWithValue("@UdyamRegistrationNumber", request.UdyamRegistrationNumber ?? (object)DBNull.Value);
+                            cmd.Parameters.AddWithValue("@AddressLine1", request.AddressLine1);
+                            cmd.Parameters.AddWithValue("@AddressLine2", request.AddressLine2 ?? (object)DBNull.Value);
+                            cmd.Parameters.AddWithValue("@City", request.City);
+                            cmd.Parameters.AddWithValue("@State", request.State);
+                            cmd.Parameters.AddWithValue("@Country", request.Country ?? "India");
+                            cmd.Parameters.AddWithValue("@Pincode", request.Pincode);
+                            cmd.Parameters.AddWithValue("@BusinessEmail", request.BusinessEmail ?? (object)DBNull.Value);
+                            cmd.Parameters.AddWithValue("@BusinessPhone", request.BusinessPhone ?? (object)DBNull.Value);
+                            cmd.Parameters.AddWithValue("@AlternatePhone", request.AlternatePhone ?? (object)DBNull.Value);
+                            cmd.Parameters.AddWithValue("@WebsiteUrl", request.WebsiteUrl ?? (object)DBNull.Value);
+                            cmd.Parameters.AddWithValue("@GSTDocumentUrl", request.GSTDocumentUrl ?? (object)DBNull.Value);
+                            cmd.Parameters.AddWithValue("@PANDocumentUrl", request.PANDocumentUrl ?? (object)DBNull.Value);
+                            cmd.Parameters.AddWithValue("@CINCertificateUrl", request.CINCertificateUrl ?? (object)DBNull.Value);
+                            cmd.Parameters.AddWithValue("@BusinessLogoUrl", request.BusinessLogoUrl ?? (object)DBNull.Value);
+                            cmd.Parameters.AddWithValue("@UpdatedAt", DateTime.UtcNow);
+                            await cmd.ExecuteNonQueryAsync();
+                        }
+
+                        return new
+                        {
+                            Status = true,
+                            Message = "Vendor business detail updated successfully."
+                        };
+                    }
+
                     string insertQuery = @"
             INSERT INTO ""VendorBusinessDetails""(
                 ""VendorId"",

@@ -18,6 +18,7 @@ namespace elemechWisetrack.DataBaseLayer
             IReadOnlyList<Guid>? categoryIds,
             string? search);
         Task<object> GetProductById(Guid id);
+        Task<object> GetRelatedProducts(Guid productId, int limit);
         Task<object> GetSoftDeletedProducts();
         Task<object> UpdateProduct(Guid id, ProductInsertModel request, string slug);
         Task<object> SoftDeleteProduct(Guid id);
@@ -266,6 +267,70 @@ namespace elemechWisetrack.DataBaseLayer
 
             using var reader = await cmd.ExecuteReaderAsync();
 
+            var products = new List<object>();
+            while (await reader.ReadAsync())
+                products.Add(MapProductListRow(reader));
+
+            return new { success = true, data = products };
+        }
+
+        /// <summary>
+        /// Other catalog products linked by same brand and/or category/subcategory (PDP “related”).
+        /// </summary>
+        public async Task<object> GetRelatedProducts(Guid productId, int limit)
+        {
+            limit = Math.Clamp(limit, 1, 48);
+
+            using var conn = new NpgsqlConnection(DbConnection);
+            await conn.OpenAsync();
+
+            const string existsSql = @"SELECT 1 FROM products WHERE id = @productId AND isdeleted = false LIMIT 1";
+            using (var existsCmd = new NpgsqlCommand(existsSql, conn))
+            {
+                existsCmd.Parameters.AddWithValue("@productId", productId);
+                var ok = await existsCmd.ExecuteScalarAsync();
+                if (ok == null || ok == DBNull.Value)
+                    return new { success = false, message = "Product not found", data = Array.Empty<object>() };
+            }
+
+            string query = @"
+            WITH src AS (
+              SELECT categoryid, subcategoryid, brandid
+              FROM products
+              WHERE id = @productId AND isdeleted = false
+            )
+            SELECT p.id, p.name, p.slug, p.shortdescription, p.description, p.categoryid, p.subcategoryid, p.brandid,
+                   p.colorid, p.sizeid, p.price, p.discountprice, p.costprice, p.taxpercentage, p.sku, p.stockquantity,
+                   p.minstockquantity, p.trackinventory, p.mainimage, p.galleryimages, p.weight, p.length, p.width, p.height,
+                   p.metatitle, p.metadescription, p.metakeywords, p.isactive, p.isfeatured, p.isdeleted, p.createdby, p.createddate,
+                   COALESCE(NULLIF(TRIM(COALESCE(u.""FirstName"", '') || ' ' || COALESCE(u.""LastName"", '')), ''), u.""UserName"", u.""Email"", '') AS createdbyname,
+                   b.name AS brandname, cat.name AS categoryname,
+                   subcat.name AS subcategoryname,
+                   c.name AS colorname, c.hexcode AS colorhexcode,
+                   s.name AS sizename
+            FROM products p
+            CROSS JOIN src
+            LEFT JOIN ""AspNetUsers"" u ON u.""Id"" = p.createdby::text
+            LEFT JOIN brands b ON b.id = p.brandid
+            LEFT JOIN categories cat ON cat.id = p.categoryid
+            LEFT JOIN categories subcat ON subcat.id = p.subcategoryid
+            LEFT JOIN colors c ON c.id = p.colorid
+            LEFT JOIN sizes s ON s.id = p.sizeid
+            WHERE p.id <> @productId
+              AND p.isdeleted = false
+              AND (
+                (src.brandid IS NOT NULL AND p.brandid = src.brandid)
+                OR p.categoryid = src.categoryid
+                OR (src.subcategoryid IS NOT NULL AND (p.categoryid = src.subcategoryid OR p.subcategoryid = src.subcategoryid))
+              )
+            ORDER BY p.isfeatured DESC, p.createddate DESC
+            LIMIT @limit";
+
+            using var cmd = new NpgsqlCommand(query, conn);
+            cmd.Parameters.AddWithValue("@productId", productId);
+            cmd.Parameters.AddWithValue("@limit", limit);
+
+            using var reader = await cmd.ExecuteReaderAsync();
             var products = new List<object>();
             while (await reader.ReadAsync())
                 products.Add(MapProductListRow(reader));

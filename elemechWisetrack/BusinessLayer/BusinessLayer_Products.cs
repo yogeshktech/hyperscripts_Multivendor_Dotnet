@@ -17,6 +17,7 @@ namespace elemechWisetrack.BusinessLayer
             IReadOnlyList<Guid>? categoryIds,
             string? search);
         Task<object> GetProductById(Guid id);
+        Task<object> GetRelatedProducts(Guid productId, int limit);
         Task<object> GetSoftDeletedProducts();
         Task<object> UpdateProduct(Guid id, ProductInsertModel request);
         Task<object> SoftDeleteProduct(Guid id);
@@ -61,6 +62,11 @@ namespace elemechWisetrack.BusinessLayer
         public async Task<object> GetProductById(Guid id)
         {
             return await _dataBaseLayer.GetProductById(id);
+        }
+
+        public async Task<object> GetRelatedProducts(Guid productId, int limit)
+        {
+            return await _dataBaseLayer.GetRelatedProducts(productId, limit);
         }
 
         public async Task<object> GetSoftDeletedProducts()

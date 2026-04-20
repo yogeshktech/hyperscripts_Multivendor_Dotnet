@@ -38,6 +38,73 @@ namespace elemechWisetrack.DataBaseLayer
                 {
                     await con.OpenAsync();
 
+                    const string getUserQuery = @"
+                SELECT ""Id""
+                FROM ""AspNetUsers""
+                WHERE ""Email"" = @Email
+                LIMIT 1;";
+
+                    string vendorId;
+                    using (var userCmd = new NpgsqlCommand(getUserQuery, con))
+                    {
+                        userCmd.Parameters.AddWithValue("@Email", userId);
+                        var userResult = await userCmd.ExecuteScalarAsync();
+                        if (userResult == null)
+                        {
+                            return new { Success = false, Message = "User not found" };
+                        }
+                        vendorId = userResult.ToString()!;
+                    }
+
+                    const string getExistingQuery = @"
+                SELECT ""Id""
+                FROM ""VendorBankDetails""
+                WHERE ""VendorId"" = @VendorId
+                ORDER BY ""CreatedDate"" DESC
+                LIMIT 1;";
+
+                    object? existingBankId;
+                    using (var existingCmd = new NpgsqlCommand(getExistingQuery, con))
+                    {
+                        existingCmd.Parameters.AddWithValue("@VendorId", vendorId);
+                        existingBankId = await existingCmd.ExecuteScalarAsync();
+                    }
+
+                    if (existingBankId != null)
+                    {
+                        const string updateQuery = @"
+                UPDATE ""VendorBankDetails""
+                SET
+                    ""BankName"" = @BankName,
+                    ""AccountHolderName"" = @AccountHolderName,
+                    ""AccountNumber"" = @AccountNumber,
+                    ""IFSCCode"" = @IFSCCode,
+                    ""BranchName"" = @BranchName,
+                    ""UpdatedDate"" = CURRENT_TIMESTAMP
+                WHERE ""Id"" = @Id
+                  AND ""VendorId"" = @VendorId
+                RETURNING ""Id"";";
+
+                        using (var updateCmd = new NpgsqlCommand(updateQuery, con))
+                        {
+                            updateCmd.Parameters.AddWithValue("@Id", Convert.ToInt32(existingBankId));
+                            updateCmd.Parameters.AddWithValue("@VendorId", vendorId);
+                            updateCmd.Parameters.AddWithValue("@BankName", request.BankName);
+                            updateCmd.Parameters.AddWithValue("@AccountHolderName", request.AccountHolderName);
+                            updateCmd.Parameters.AddWithValue("@AccountNumber", request.AccountNumber);
+                            updateCmd.Parameters.AddWithValue("@IFSCCode", request.IFSCCode);
+                            updateCmd.Parameters.AddWithValue("@BranchName", (object?)request.BranchName ?? DBNull.Value);
+
+                            var updatedId = await updateCmd.ExecuteScalarAsync();
+                            return new
+                            {
+                                Success = true,
+                                Message = "Bank details updated successfully",
+                                BankDetailId = updatedId
+                            };
+                        }
+                    }
+
                     string query = @"
             INSERT INTO ""VendorBankDetails""
             (
@@ -65,7 +132,7 @@ namespace elemechWisetrack.DataBaseLayer
 
                     using (var cmd = new NpgsqlCommand(query, con))
                     {
-                        cmd.Parameters.AddWithValue("@VendorId", userId.ToString());
+                        cmd.Parameters.AddWithValue("@VendorId", vendorId);
                         cmd.Parameters.AddWithValue("@BankName", request.BankName);
                         cmd.Parameters.AddWithValue("@AccountHolderName", request.AccountHolderName);
                         cmd.Parameters.AddWithValue("@AccountNumber", request.AccountNumber);
