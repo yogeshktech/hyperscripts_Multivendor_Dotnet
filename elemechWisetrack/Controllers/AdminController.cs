@@ -1,6 +1,7 @@
 ﻿using elemechWisetrack.Areas.Identity.Data;
 using elemechWisetrack.BusinessLayer;
 using elemechWisetrack.Models;
+using CareerCracker.S3Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -213,7 +214,8 @@ namespace elemechWisetrack.Controllers
 
         [Authorize]
         [HttpPut("vendor/profile")]
-        public async Task<IActionResult> UpdateVendorProfile([FromBody] VendorProfileUpdateRequest request)
+        [Consumes("multipart/form-data", "application/x-www-form-urlencoded")]
+        public async Task<IActionResult> UpdateVendorProfile()
         {
             var userEmail =
                 User.FindFirst(ClaimTypes.Email)?.Value ??
@@ -222,6 +224,44 @@ namespace elemechWisetrack.Controllers
 
             if (string.IsNullOrWhiteSpace(userEmail))
                 return Unauthorized(new { success = false, message = "Vendor email not found in token" });
+
+            if (!Request.HasFormContentType)
+                return BadRequest(new { success = false, message = "Only form-data is allowed." });
+
+            var form = await Request.ReadFormAsync();
+            var request = new VendorProfileUpdateRequest
+            {
+                FirstName = form["FirstName"],
+                LastName = form["LastName"],
+                PhoneNumber = form["PhoneNumber"],
+                Address = form["Address"]
+            };
+
+            // ProfileImage should come as file field in form-data.
+            var profileImageFile =
+                form.Files.FirstOrDefault(f => string.Equals(f.Name, "ProfileImage", StringComparison.OrdinalIgnoreCase))
+                ?? form.Files.FirstOrDefault(f => string.Equals(f.Name, "profileImage", StringComparison.OrdinalIgnoreCase));
+
+            // Postman key typo/case mismatch fallback: if a single file is sent, treat it as profile image.
+            if (profileImageFile == null && form.Files.Count == 1)
+            {
+                profileImageFile = form.Files[0];
+            }
+            if (profileImageFile != null && profileImageFile.Length > 0)
+            {
+                var uploadedUrl = await S3StorageHelper.UploadFileAsync(profileImageFile, "vendor/profile");
+                if (string.IsNullOrWhiteSpace(uploadedUrl))
+                {
+                    return StatusCode(500, new { success = false, message = "Profile image upload failed." });
+                }
+
+                request.ProfileImage = uploadedUrl;
+            }
+            else if (!string.IsNullOrWhiteSpace(form["ProfileImage"]))
+            {
+                // Optional fallback: allow direct URL/path in same field name.
+                request.ProfileImage = form["ProfileImage"];
+            }
 
             var result = await _businessLayer.UpdateVendorProfileByEmail(userEmail, request);
             return Ok(result);

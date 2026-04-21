@@ -226,9 +226,64 @@
     "Order": 0,
     "Parameters": [
       {
-        "Name": "request",
-        "Type": "elemechWisetrack.Models.VandorBankDetail",
-        "IsRequired": true
+        "Name": "Id",
+        "Type": "System.Guid",
+        "IsRequired": false
+      },
+      {
+        "Name": "UserId",
+        "Type": "System.Guid",
+        "IsRequired": false
+      },
+      {
+        "Name": "BankName",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "AccountHolderName",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "AccountNumber",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "BankType",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "IFSCCode",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "BranchName",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "CancelledChequeImage",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "IsActive",
+        "Type": "System.Boolean",
+        "IsRequired": false
+      },
+      {
+        "Name": "CreatedDate",
+        "Type": "System.DateTime",
+        "IsRequired": false
+      },
+      {
+        "Name": "UpdatedDate",
+        "Type": "System.DateTime",
+        "IsRequired": false
       }
     ],
     "ReturnTypes": []
@@ -289,9 +344,64 @@
         "IsRequired": true
       },
       {
-        "Name": "request",
-        "Type": "elemechWisetrack.Models.VandorBankDetail",
-        "IsRequired": true
+        "Name": "Id",
+        "Type": "System.Guid",
+        "IsRequired": false
+      },
+      {
+        "Name": "UserId",
+        "Type": "System.Guid",
+        "IsRequired": false
+      },
+      {
+        "Name": "BankName",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "AccountHolderName",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "AccountNumber",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "BankType",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "IFSCCode",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "BranchName",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "CancelledChequeImage",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "IsActive",
+        "Type": "System.Boolean",
+        "IsRequired": false
+      },
+      {
+        "Name": "CreatedDate",
+        "Type": "System.DateTime",
+        "IsRequired": false
+      },
+      {
+        "Name": "UpdatedDate",
+        "Type": "System.DateTime",
+        "IsRequired": false
       }
     ],
     "ReturnTypes": []
@@ -2185,9 +2295,154 @@
     "Order": 0,
     "Parameters": [
       {
-        "Name": "request",
-        "Type": "elemechWisetrack.Models.VendorBusinessDetails",
-        "IsRequired": true
+        "Name": "Id",
+        "Type": "System.Guid",
+        "IsRequired": false
+      },
+      {
+        "Name": "VendorId",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "BusinessName",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "BusinessType",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "BusinessCategory",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "BusinessDescription",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "GSTNumber",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "PANNumber",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "CINNumber",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "UdyamRegistrationNumber",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "AddressLine1",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "AddressLine2",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "City",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "State",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "Country",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "Pincode",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "BusinessEmail",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "BusinessPhone",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "AlternatePhone",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "WebsiteUrl",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "GSTDocumentUrl",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "PANDocumentUrl",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "CINCertificateUrl",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "AadharDocumentUrl",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "AddressProofImageUrl",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "BusinessLogoUrl",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "IsVerified",
+        "Type": "System.Boolean",
+        "IsRequired": false
+      },
+      {
+        "Name": "IsActive",
+        "Type": "System.Boolean",
+        "IsRequired": false
+      },
+      {
+        "Name": "CreatedAt",
+        "Type": "System.DateTime",
+        "IsRequired": false
+      },
+      {
+        "Name": "UpdatedAt",
+        "Type": "System.Nullable\u00601[[System.DateTime, System.Private.CoreLib, Version=9.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]]",
+        "IsRequired": false
       }
     ],
     "ReturnTypes": []
@@ -2216,9 +2471,154 @@
         "IsRequired": true
       },
       {
-        "Name": "request",
-        "Type": "elemechWisetrack.Models.VendorBusinessDetails",
-        "IsRequired": true
+        "Name": "Id",
+        "Type": "System.Guid",
+        "IsRequired": false
+      },
+      {
+        "Name": "VendorId",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "BusinessName",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "BusinessType",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "BusinessCategory",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "BusinessDescription",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "GSTNumber",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "PANNumber",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "CINNumber",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "UdyamRegistrationNumber",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "AddressLine1",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "AddressLine2",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "City",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "State",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "Country",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "Pincode",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "BusinessEmail",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "BusinessPhone",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "AlternatePhone",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "WebsiteUrl",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "GSTDocumentUrl",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "PANDocumentUrl",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "CINCertificateUrl",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "AadharDocumentUrl",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "AddressProofImageUrl",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "BusinessLogoUrl",
+        "Type": "System.String",
+        "IsRequired": false
+      },
+      {
+        "Name": "IsVerified",
+        "Type": "System.Boolean",
+        "IsRequired": false
+      },
+      {
+        "Name": "IsActive",
+        "Type": "System.Boolean",
+        "IsRequired": false
+      },
+      {
+        "Name": "CreatedAt",
+        "Type": "System.DateTime",
+        "IsRequired": false
+      },
+      {
+        "Name": "UpdatedAt",
+        "Type": "System.Nullable\u00601[[System.DateTime, System.Private.CoreLib, Version=9.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]]",
+        "IsRequired": false
       }
     ],
     "ReturnTypes": []

@@ -80,6 +80,7 @@ namespace elemechWisetrack.DataBaseLayer
                     ""AccountNumber"" = @AccountNumber,
                     ""IFSCCode"" = @IFSCCode,
                     ""BranchName"" = @BranchName,
+                    ""CancelledChequeImage"" = @CancelledChequeImage,
                     ""UpdatedDate"" = CURRENT_TIMESTAMP
                 WHERE ""Id"" = @Id
                   AND ""VendorId"" = @VendorId
@@ -94,6 +95,7 @@ namespace elemechWisetrack.DataBaseLayer
                             updateCmd.Parameters.AddWithValue("@AccountNumber", request.AccountNumber);
                             updateCmd.Parameters.AddWithValue("@IFSCCode", request.IFSCCode);
                             updateCmd.Parameters.AddWithValue("@BranchName", (object?)request.BranchName ?? DBNull.Value);
+                            updateCmd.Parameters.AddWithValue("@CancelledChequeImage", (object?)request.CancelledChequeImage ?? DBNull.Value);
 
                             var updatedId = await updateCmd.ExecuteScalarAsync();
                             return new
@@ -114,6 +116,7 @@ namespace elemechWisetrack.DataBaseLayer
                 ""AccountNumber"",
                 ""IFSCCode"",
                 ""BranchName"",
+                ""CancelledChequeImage"",
                 ""IsActive"",
                 ""CreatedDate""
             )
@@ -125,6 +128,7 @@ namespace elemechWisetrack.DataBaseLayer
                 @AccountNumber,
                 @IFSCCode,
                 @BranchName,
+                @CancelledChequeImage,
                 @IsActive,
                 CURRENT_TIMESTAMP
             )
@@ -139,6 +143,8 @@ namespace elemechWisetrack.DataBaseLayer
                         cmd.Parameters.AddWithValue("@IFSCCode", request.IFSCCode);
                         cmd.Parameters.AddWithValue("@BranchName",
                             (object?)request.BranchName ?? DBNull.Value);
+                        cmd.Parameters.AddWithValue("@CancelledChequeImage",
+                            (object?)request.CancelledChequeImage ?? DBNull.Value);
                         cmd.Parameters.AddWithValue("@IsActive", true);
 
                         var insertedId = await cmd.ExecuteScalarAsync();
@@ -179,6 +185,7 @@ namespace elemechWisetrack.DataBaseLayer
                                 ""AccountNumber"",
                                 ""IFSCCode"",
                                 ""BranchName"",
+                                ""CancelledChequeImage"",
                                 ""IsActive"",
                                 ""CreatedDate""
                              FROM ""VendorBankDetails""
@@ -202,6 +209,7 @@ namespace elemechWisetrack.DataBaseLayer
                                     AccountNumber = reader["AccountNumber"],
                                     IFSCCode = reader["IFSCCode"],
                                     BranchName = reader["BranchName"],
+                                    CancelledChequeImage = reader["CancelledChequeImage"],
                                     IsActive = reader["IsActive"],
                                     CreatedDate = reader["CreatedDate"]
                                 };
@@ -236,6 +244,7 @@ namespace elemechWisetrack.DataBaseLayer
                         ""AccountNumber"",
                         ""IFSCCode"",
                         ""BranchName"",
+                        ""CancelledChequeImage"",
                         ""IsActive"",
                         ""CreatedDate""
                      FROM ""VendorBankDetails"";";
@@ -254,6 +263,7 @@ namespace elemechWisetrack.DataBaseLayer
                                 AccountNumber = reader["AccountNumber"],
                                 IFSCCode = reader["IFSCCode"],
                                 BranchName = reader["BranchName"],
+                                CancelledChequeImage = reader["CancelledChequeImage"],
                                 IsActive = reader["IsActive"],
                                 CreatedDate = reader["CreatedDate"]
                             });
@@ -326,7 +336,8 @@ namespace elemechWisetrack.DataBaseLayer
                     ""AccountHolderName"" = @AccountHolderName,
                     ""AccountNumber"" = @AccountNumber,
                     ""IFSCCode"" = @IFSCCode,
-                    ""BranchName"" = @BranchName
+                    ""BranchName"" = @BranchName,
+                    ""CancelledChequeImage"" = @CancelledChequeImage
                 WHERE ""Id"" = @Id
                 AND ""VendorId"" = @VendorId
                 RETURNING ""Id"";";
@@ -344,6 +355,8 @@ namespace elemechWisetrack.DataBaseLayer
                         cmd.Parameters.AddWithValue("@IFSCCode", request.IFSCCode);
                         cmd.Parameters.AddWithValue("@BranchName",
                             (object?)request.BranchName ?? DBNull.Value);
+                        cmd.Parameters.AddWithValue("@CancelledChequeImage",
+                            (object?)request.CancelledChequeImage ?? DBNull.Value);
 
                         var updatedId = await cmd.ExecuteScalarAsync();
 

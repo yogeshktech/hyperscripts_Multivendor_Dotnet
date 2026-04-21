@@ -11,6 +11,7 @@
         public string? BankType { get; set; }
         public string IFSCCode { get; set; }
         public string BranchName { get; set; }
+        public string? CancelledChequeImage { get; set; }
         public bool IsActive { get; set; }
         public DateTime CreatedDate { get; set; }
         public DateTime UpdatedDate { get; set; }

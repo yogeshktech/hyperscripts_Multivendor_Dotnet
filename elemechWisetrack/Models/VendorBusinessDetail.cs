@@ -42,6 +42,8 @@ namespace elemechWisetrack.Models
         public string? GSTDocumentUrl { get; set; }
         public string? PANDocumentUrl { get; set; }
         public string? CINCertificateUrl { get; set; }
+        public string? AadharDocumentUrl { get; set; }
+        public string? AddressProofImageUrl { get; set; }
         public string? BusinessLogoUrl { get; set; }
 
         // Status

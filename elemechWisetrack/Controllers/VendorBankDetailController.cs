@@ -1,5 +1,6 @@
 ﻿using elemechWisetrack.BusinessLayer;
 using elemechWisetrack.Models;
+using CareerCracker.S3Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using NuGet.Protocol.Plugins;
@@ -18,10 +19,31 @@ namespace elemechWisetrack.Controllers
             _businessLayer = businessLayer;
         }
 
+        private async Task<string?> ResolveCancelledChequeImageAsync(IFormCollection form)
+        {
+            var chequeFile =
+                form.Files.FirstOrDefault(f => string.Equals(f.Name, "CancelledChequeImage", StringComparison.OrdinalIgnoreCase))
+                ?? form.Files.FirstOrDefault(f => string.Equals(f.Name, "cancelledChequeImage", StringComparison.OrdinalIgnoreCase));
+
+            if (chequeFile != null && chequeFile.Length > 0)
+            {
+                return await S3StorageHelper.UploadFileAsync(chequeFile, "vendor/bank");
+            }
+
+            // Allow direct URL/path if frontend sends text value.
+            if (!string.IsNullOrWhiteSpace(form["CancelledChequeImage"]))
+                return form["CancelledChequeImage"];
+            if (!string.IsNullOrWhiteSpace(form["cancelledChequeImage"]))
+                return form["cancelledChequeImage"];
+
+            return null;
+        }
+
 
         [Route("add")]
         [HttpPost]
-        public async Task<IActionResult> AddBank( [FromBody] VandorBankDetail request)
+        [Consumes("multipart/form-data", "application/x-www-form-urlencoded")]
+        public async Task<IActionResult> AddBank([FromForm] VandorBankDetail request)
         {
             try
             {
@@ -36,6 +58,13 @@ namespace elemechWisetrack.Controllers
                     string.IsNullOrWhiteSpace(request.IFSCCode))
                 {
                     return BadRequest("All required fields must be provided!");
+                }
+
+                var form = await Request.ReadFormAsync();
+                var chequeImageUrl = await ResolveCancelledChequeImageAsync(form);
+                if (!string.IsNullOrWhiteSpace(chequeImageUrl))
+                {
+                    request.CancelledChequeImage = chequeImageUrl;
                 }
 
                 var data = await _businessLayer.AddBankDetail(userId, request);
@@ -126,7 +155,8 @@ namespace elemechWisetrack.Controllers
         }
 
         [HttpPut("update-bank/{bankDetailId}")]
-        public async Task<IActionResult> UpdateBank(int bankDetailId, [FromBody] VandorBankDetail request)
+        [Consumes("multipart/form-data", "application/x-www-form-urlencoded")]
+        public async Task<IActionResult> UpdateBank(int bankDetailId, [FromForm] VandorBankDetail request)
         {
             try
             {
@@ -136,6 +166,12 @@ namespace elemechWisetrack.Controllers
                    User.FindFirst("email")?.Value ??
                    User.FindFirst("UserEmail")?.Value;
 
+                var form = await Request.ReadFormAsync();
+                var chequeImageUrl = await ResolveCancelledChequeImageAsync(form);
+                if (!string.IsNullOrWhiteSpace(chequeImageUrl))
+                {
+                    request.CancelledChequeImage = chequeImageUrl;
+                }
 
 
                 var result = await _businessLayer.UpdateBankDetail(userEmail, bankDetailId, request);

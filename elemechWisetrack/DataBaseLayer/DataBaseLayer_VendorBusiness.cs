@@ -31,7 +31,8 @@ namespace elemechWisetrack.DataBaseLayer
                                     WHERE ""Email"" = @Email 
                                     LIMIT 1;";
 
-                    string vendorId = null;
+                    Guid vendorId;
+                    string vendorIdText;
 
                     using (var userCmd = new NpgsqlCommand(getUserQuery, conn))
                     {
@@ -47,7 +48,15 @@ namespace elemechWisetrack.DataBaseLayer
                             };
                         }
 
-                        vendorId = result.ToString();
+                        vendorIdText = result.ToString() ?? string.Empty;
+                        if (!Guid.TryParse(vendorIdText, out vendorId))
+                        {
+                            return new
+                            {
+                                Status = false,
+                                Message = "Invalid vendor id format."
+                            };
+                        }
                     }
 
                     // ✅ 2. Upsert Business Detail by VendorId
@@ -91,6 +100,8 @@ namespace elemechWisetrack.DataBaseLayer
                 ""GSTDocumentUrl"" = @GSTDocumentUrl,
                 ""PANDocumentUrl"" = @PANDocumentUrl,
                 ""CINCertificateUrl"" = @CINCertificateUrl,
+                ""AadharDocumentUrl"" = @AadharDocumentUrl,
+                ""AddressProofImageUrl"" = @AddressProofImageUrl,
                 ""BusinessLogoUrl"" = @BusinessLogoUrl,
                 ""UpdatedAt"" = @UpdatedAt
             WHERE ""Id"" = @Id
@@ -121,6 +132,8 @@ namespace elemechWisetrack.DataBaseLayer
                             cmd.Parameters.AddWithValue("@GSTDocumentUrl", request.GSTDocumentUrl ?? (object)DBNull.Value);
                             cmd.Parameters.AddWithValue("@PANDocumentUrl", request.PANDocumentUrl ?? (object)DBNull.Value);
                             cmd.Parameters.AddWithValue("@CINCertificateUrl", request.CINCertificateUrl ?? (object)DBNull.Value);
+                            cmd.Parameters.AddWithValue("@AadharDocumentUrl", request.AadharDocumentUrl ?? (object)DBNull.Value);
+                            cmd.Parameters.AddWithValue("@AddressProofImageUrl", request.AddressProofImageUrl ?? (object)DBNull.Value);
                             cmd.Parameters.AddWithValue("@BusinessLogoUrl", request.BusinessLogoUrl ?? (object)DBNull.Value);
                             cmd.Parameters.AddWithValue("@UpdatedAt", DateTime.UtcNow);
                             await cmd.ExecuteNonQueryAsync();
@@ -157,6 +170,8 @@ namespace elemechWisetrack.DataBaseLayer
                 ""GSTDocumentUrl"",
                 ""PANDocumentUrl"",
                 ""CINCertificateUrl"",
+                ""AadharDocumentUrl"",
+                ""AddressProofImageUrl"",
                 ""BusinessLogoUrl""
             )
             VALUES (
@@ -182,6 +197,8 @@ namespace elemechWisetrack.DataBaseLayer
                 @GSTDocumentUrl,
                 @PANDocumentUrl,
                 @CINCertificateUrl,
+                @AadharDocumentUrl,
+                @AddressProofImageUrl,
                 @BusinessLogoUrl
             );";
 
@@ -209,6 +226,8 @@ namespace elemechWisetrack.DataBaseLayer
                         cmd.Parameters.AddWithValue("@GSTDocumentUrl", request.GSTDocumentUrl ?? (object)DBNull.Value);
                         cmd.Parameters.AddWithValue("@PANDocumentUrl", request.PANDocumentUrl ?? (object)DBNull.Value);
                         cmd.Parameters.AddWithValue("@CINCertificateUrl", request.CINCertificateUrl ?? (object)DBNull.Value);
+                        cmd.Parameters.AddWithValue("@AadharDocumentUrl", request.AadharDocumentUrl ?? (object)DBNull.Value);
+                        cmd.Parameters.AddWithValue("@AddressProofImageUrl", request.AddressProofImageUrl ?? (object)DBNull.Value);
                         cmd.Parameters.AddWithValue("@BusinessLogoUrl", request.BusinessLogoUrl ?? (object)DBNull.Value);
 
                         await cmd.ExecuteNonQueryAsync();
@@ -276,6 +295,8 @@ namespace elemechWisetrack.DataBaseLayer
                                 GSTDocumentUrl = reader["GSTDocumentUrl"],
                                 PANDocumentUrl = reader["PANDocumentUrl"],
                                 CINCertificateUrl = reader["CINCertificateUrl"],
+                                AadharDocumentUrl = reader["AadharDocumentUrl"],
+                                AddressProofImageUrl = reader["AddressProofImageUrl"],
                                 BusinessLogoUrl = reader["BusinessLogoUrl"],
                                 IsVerified = reader["IsVerified"],
                                 IsActive = reader["IsActive"],
@@ -319,7 +340,8 @@ namespace elemechWisetrack.DataBaseLayer
                 WHERE ""Email"" = @Email
                 LIMIT 1;";
 
-                    string vendorId;
+                    Guid vendorId;
+                    string vendorIdText;
 
                     using (var userCmd = new NpgsqlCommand(getUserQuery, conn))
                     {
@@ -335,7 +357,15 @@ namespace elemechWisetrack.DataBaseLayer
                             };
                         }
 
-                        vendorId = result.ToString();
+                        vendorIdText = result.ToString() ?? string.Empty;
+                        if (!Guid.TryParse(vendorIdText, out vendorId))
+                        {
+                            return new
+                            {
+                                Status = false,
+                                Message = "Invalid vendor id format."
+                            };
+                        }
                     }
 
                     string? vendorStatus = null;
@@ -351,7 +381,7 @@ namespace elemechWisetrack.DataBaseLayer
 
                     using (var reviewCmd = new NpgsqlCommand(getReviewQuery, conn))
                     {
-                        reviewCmd.Parameters.AddWithValue("@VendorId", vendorId);
+                        reviewCmd.Parameters.AddWithValue("@VendorId", vendorIdText);
                         using var reviewReader = await reviewCmd.ExecuteReaderAsync();
                         if (await reviewReader.ReadAsync())
                         {
@@ -366,12 +396,12 @@ namespace elemechWisetrack.DataBaseLayer
                     string getQuery = @"
                 SELECT *
                 FROM ""VendorBusinessDetails""
-                WHERE ""VendorId"" = @VendorId
+                WHERE ""VendorId""::text = @VendorId
                 LIMIT 1;";
 
                     using (var cmd = new NpgsqlCommand(getQuery, conn))
                     {
-                        cmd.Parameters.AddWithValue("@VendorId", vendorId);
+                        cmd.Parameters.AddWithValue("@VendorId", vendorIdText);
 
                         using (var reader = await cmd.ExecuteReaderAsync())
                         {
@@ -414,6 +444,8 @@ namespace elemechWisetrack.DataBaseLayer
                                     GSTDocumentUrl = reader["GSTDocumentUrl"],
                                     PANDocumentUrl = reader["PANDocumentUrl"],
                                     CINCertificateUrl = reader["CINCertificateUrl"],
+                                    AadharDocumentUrl = reader["AadharDocumentUrl"],
+                                    AddressProofImageUrl = reader["AddressProofImageUrl"],
                                     BusinessLogoUrl = reader["BusinessLogoUrl"],
                                     IsVerified = reader["IsVerified"],
                                     IsActive = reader["IsActive"],
@@ -458,7 +490,7 @@ namespace elemechWisetrack.DataBaseLayer
                 WHERE ""Email"" = @Email
                 LIMIT 1;";
 
-                    string vendorId;
+                    Guid vendorId;
 
                     using (var userCmd = new NpgsqlCommand(getUserQuery, conn))
                     {
@@ -470,7 +502,10 @@ namespace elemechWisetrack.DataBaseLayer
                             return new { Status = false, Message = "User not found" };
                         }
 
-                        vendorId = result.ToString();
+                        if (!Guid.TryParse(result.ToString(), out vendorId))
+                        {
+                            return new { Status = false, Message = "Invalid vendor id format." };
+                        }
                     }
 
                     // 🔹 2. Update only if record belongs to this vendor
@@ -498,6 +533,8 @@ namespace elemechWisetrack.DataBaseLayer
                     ""GSTDocumentUrl"" = @GSTDocumentUrl,
                     ""PANDocumentUrl"" = @PANDocumentUrl,
                     ""CINCertificateUrl"" = @CINCertificateUrl,
+                    ""AadharDocumentUrl"" = @AadharDocumentUrl,
+                    ""AddressProofImageUrl"" = @AddressProofImageUrl,
                     ""BusinessLogoUrl"" = @BusinessLogoUrl,
                     ""UpdatedAt"" = @UpdatedAt
                 WHERE ""Id"" = @Id
@@ -529,6 +566,8 @@ namespace elemechWisetrack.DataBaseLayer
                         cmd.Parameters.AddWithValue("@GSTDocumentUrl", request.GSTDocumentUrl ?? (object)DBNull.Value);
                         cmd.Parameters.AddWithValue("@PANDocumentUrl", request.PANDocumentUrl ?? (object)DBNull.Value);
                         cmd.Parameters.AddWithValue("@CINCertificateUrl", request.CINCertificateUrl ?? (object)DBNull.Value);
+                        cmd.Parameters.AddWithValue("@AadharDocumentUrl", request.AadharDocumentUrl ?? (object)DBNull.Value);
+                        cmd.Parameters.AddWithValue("@AddressProofImageUrl", request.AddressProofImageUrl ?? (object)DBNull.Value);
                         cmd.Parameters.AddWithValue("@BusinessLogoUrl", request.BusinessLogoUrl ?? (object)DBNull.Value);
                         cmd.Parameters.AddWithValue("@UpdatedAt", DateTime.UtcNow);
 

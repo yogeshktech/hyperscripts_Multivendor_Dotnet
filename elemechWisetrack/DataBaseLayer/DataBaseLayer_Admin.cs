@@ -130,6 +130,7 @@ namespace elemechWisetrack.DataBaseLayer
                     ""PhoneNumber"",
                     ""IsActive"",
                     ""CreateDate"",
+                    ""ProfileImage"",
                     ""AccessKey"",
                     ""Lastotp"",
                     ""PasswordChangeTime"",
@@ -164,6 +165,7 @@ namespace elemechWisetrack.DataBaseLayer
                                 FirstName = reader["FirstName"]?.ToString(),
                                 LastName = reader["LastName"]?.ToString(),
                                 PhoneNumber = reader["PhoneNumber"]?.ToString(),
+                                ProfileImage = reader["ProfileImage"]?.ToString(),
 
                                 IsActive = reader["IsActive"] != DBNull.Value && (bool)reader["IsActive"],
                                 CreateDate = reader["CreateDate"] == DBNull.Value ? null : reader["CreateDate"],
@@ -343,7 +345,7 @@ namespace elemechWisetrack.DataBaseLayer
                 const string vendorQuery = @"
                 SELECT
                     ""Id"", ""Email"", ""UserName"", ""FirstName"", ""LastName"",
-                    ""PhoneNumber"", ""IsActive"", ""CreateDate"", ""IsVendor"",
+                    ""PhoneNumber"", ""IsActive"", ""CreateDate"", ""IsVendor"", ""ProfileImage"",
                     ""Status"", ""ApprovedBy"", ""ApprovedAt"", ""RejectionReason""
                 FROM ""AspNetUsers""
                 WHERE ""Id"" = @userId
@@ -365,6 +367,7 @@ namespace elemechWisetrack.DataBaseLayer
                         FirstName = reader["FirstName"]?.ToString(),
                         LastName = reader["LastName"]?.ToString(),
                         PhoneNumber = reader["PhoneNumber"]?.ToString(),
+                        ProfileImage = reader["ProfileImage"]?.ToString(),
                         IsActive = reader["IsActive"],
                         CreateDate = reader["CreateDate"] == DBNull.Value ? null : reader["CreateDate"],
                         IsVendor = reader["IsVendor"],
@@ -413,6 +416,8 @@ namespace elemechWisetrack.DataBaseLayer
                             GSTDocumentUrl = reader["GSTDocumentUrl"],
                             PANDocumentUrl = reader["PANDocumentUrl"],
                             CINCertificateUrl = reader["CINCertificateUrl"],
+                            AadharDocumentUrl = reader["AadharDocumentUrl"],
+                            AddressProofImageUrl = reader["AddressProofImageUrl"],
                             BusinessLogoUrl = reader["BusinessLogoUrl"],
                             IsVerified = reader["IsVerified"],
                             IsActive = reader["IsActive"],
@@ -444,6 +449,7 @@ namespace elemechWisetrack.DataBaseLayer
                             AccountNumber = reader["AccountNumber"],
                             IFSCCode = reader["IFSCCode"],
                             BranchName = reader["BranchName"],
+                            CancelledChequeImage = reader["CancelledChequeImage"],
                             IsActive = reader["IsActive"],
                             CreatedDate = reader["CreatedDate"]
                         };
@@ -489,6 +495,7 @@ namespace elemechWisetrack.DataBaseLayer
                     ""LastName"",
                     ""PhoneNumber"",
                     ""address"",
+                    ""ProfileImage"",
                     ""Status"",
                     ""IsVendor""
                 FROM ""AspNetUsers""
@@ -513,6 +520,7 @@ namespace elemechWisetrack.DataBaseLayer
                         LastName = reader["LastName"]?.ToString(),
                         PhoneNumber = reader["PhoneNumber"]?.ToString(),
                         Address = reader["address"]?.ToString(),
+                        ProfileImage = reader["ProfileImage"]?.ToString(),
                         Status = reader["Status"]?.ToString(),
                         IsVendor = reader["IsVendor"] != DBNull.Value && (bool)reader["IsVendor"]
                     }
@@ -547,7 +555,8 @@ namespace elemechWisetrack.DataBaseLayer
                     ""FirstName"" = COALESCE(@FirstName, ""FirstName""),
                     ""LastName"" = COALESCE(@LastName, ""LastName""),
                     ""PhoneNumber"" = COALESCE(@PhoneNumber, ""PhoneNumber""),
-                    ""address"" = COALESCE(@Address, ""address"")
+                    ""address"" = COALESCE(@Address, ""address""),
+                    ""ProfileImage"" = COALESCE(@ProfileImage, ""ProfileImage"")
                 WHERE ""Email"" = @Email
                   AND ""IsVendor"" = true
                 RETURNING ""Id"";";
@@ -557,6 +566,7 @@ namespace elemechWisetrack.DataBaseLayer
                 cmd.Parameters.AddWithValue("@LastName", (object?)request.LastName ?? DBNull.Value);
                 cmd.Parameters.AddWithValue("@PhoneNumber", (object?)request.PhoneNumber ?? DBNull.Value);
                 cmd.Parameters.AddWithValue("@Address", (object?)request.Address ?? DBNull.Value);
+                cmd.Parameters.AddWithValue("@ProfileImage", (object?)request.ProfileImage ?? DBNull.Value);
                 cmd.Parameters.AddWithValue("@Email", userEmail);
 
                 var updatedId = await cmd.ExecuteScalarAsync();

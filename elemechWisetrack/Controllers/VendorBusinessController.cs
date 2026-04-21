@@ -1,5 +1,6 @@
 ﻿using elemechWisetrack.BusinessLayer;
 using elemechWisetrack.Models;
+using CareerCracker.S3Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using System.Security.Claims;
@@ -18,9 +19,43 @@ namespace elemechWisetrack.Controllers
             _businessLayer = businessLayer;
         }
 
+        private static string? GetFormValue(IFormCollection form, string key)
+        {
+            return !string.IsNullOrWhiteSpace(form[key]) ? form[key].ToString() : null;
+        }
+
+        private static IFormFile? GetFormFile(IFormCollection form, string key)
+        {
+            return form.Files.FirstOrDefault(f => string.Equals(f.Name, key, StringComparison.OrdinalIgnoreCase));
+        }
+
+        private async Task<string?> ResolveBusinessFileAsync(IFormCollection form, string fieldName, string folderPrefix)
+        {
+            var file = GetFormFile(form, fieldName);
+            if (file != null && file.Length > 0)
+            {
+                return await S3StorageHelper.UploadFileAsync(file, folderPrefix);
+            }
+
+            return GetFormValue(form, fieldName);
+        }
+
+        private static string[] GetMissingRequiredDocumentFields(VendorBusinessDetails request)
+        {
+            var missing = new List<string>();
+            if (string.IsNullOrWhiteSpace(request.GSTDocumentUrl)) missing.Add("gstDocumentUrl");
+            if (string.IsNullOrWhiteSpace(request.PANDocumentUrl)) missing.Add("panDocumentUrl");
+            if (string.IsNullOrWhiteSpace(request.CINCertificateUrl)) missing.Add("cinCertificateUrl");
+            if (string.IsNullOrWhiteSpace(request.AadharDocumentUrl)) missing.Add("aadharDocumentUrl");
+            if (string.IsNullOrWhiteSpace(request.AddressProofImageUrl)) missing.Add("addressProofImageUrl");
+            if (string.IsNullOrWhiteSpace(request.BusinessLogoUrl)) missing.Add("businessLogoUrl");
+            return missing.ToArray();
+        }
+
         [Route("insert")]
         [HttpPost]
-        public async Task<IActionResult> AddVendorBusinessDetail([FromBody] VendorBusinessDetails request) 
+        [Consumes("multipart/form-data", "application/x-www-form-urlencoded")]
+        public async Task<IActionResult> AddVendorBusinessDetail([FromForm] VendorBusinessDetails request) 
         {
             if (request == null) 
             {
@@ -30,6 +65,24 @@ namespace elemechWisetrack.Controllers
 
             try
             {
+                var form = await Request.ReadFormAsync();
+                request.GSTDocumentUrl = await ResolveBusinessFileAsync(form, "gstDocumentUrl", "vendor/business/gst");
+                request.PANDocumentUrl = await ResolveBusinessFileAsync(form, "panDocumentUrl", "vendor/business/pan");
+                request.CINCertificateUrl = await ResolveBusinessFileAsync(form, "cinCertificateUrl", "vendor/business/cin");
+                request.AadharDocumentUrl = await ResolveBusinessFileAsync(form, "aadharDocumentUrl", "vendor/business/aadhar");
+                request.AddressProofImageUrl = await ResolveBusinessFileAsync(form, "addressProofImageUrl", "vendor/business/address-proof");
+                request.BusinessLogoUrl = await ResolveBusinessFileAsync(form, "businessLogoUrl", "vendor/business/logo");
+
+                var missingFields = GetMissingRequiredDocumentFields(request);
+                if (missingFields.Length > 0)
+                {
+                    return BadRequest(new
+                    {
+                        Success = false,
+                        Message = $"Required business document fields missing: {string.Join(", ", missingFields)}"
+                    });
+                }
+
                 string userEmail =
                    User.FindFirst(ClaimTypes.Email)?.Value ??
                    User.FindFirst("email")?.Value ??
@@ -100,7 +153,8 @@ namespace elemechWisetrack.Controllers
 
         [Route("update/{busiDetailId}")]
         [HttpPut]
-        public async Task<IActionResult> UpdateVendorBusinessDetail(Guid busiDetailId, [FromBody] VendorBusinessDetails request)
+        [Consumes("multipart/form-data", "application/x-www-form-urlencoded")]
+        public async Task<IActionResult> UpdateVendorBusinessDetail(Guid busiDetailId, [FromForm] VendorBusinessDetails request)
         {
             if (request == null)
             {
@@ -110,6 +164,14 @@ namespace elemechWisetrack.Controllers
 
             try
             {
+                var form = await Request.ReadFormAsync();
+                request.GSTDocumentUrl = await ResolveBusinessFileAsync(form, "gstDocumentUrl", "vendor/business/gst") ?? request.GSTDocumentUrl;
+                request.PANDocumentUrl = await ResolveBusinessFileAsync(form, "panDocumentUrl", "vendor/business/pan") ?? request.PANDocumentUrl;
+                request.CINCertificateUrl = await ResolveBusinessFileAsync(form, "cinCertificateUrl", "vendor/business/cin") ?? request.CINCertificateUrl;
+                request.AadharDocumentUrl = await ResolveBusinessFileAsync(form, "aadharDocumentUrl", "vendor/business/aadhar") ?? request.AadharDocumentUrl;
+                request.AddressProofImageUrl = await ResolveBusinessFileAsync(form, "addressProofImageUrl", "vendor/business/address-proof") ?? request.AddressProofImageUrl;
+                request.BusinessLogoUrl = await ResolveBusinessFileAsync(form, "businessLogoUrl", "vendor/business/logo") ?? request.BusinessLogoUrl;
+
                 string userEmail =
                    User.FindFirst(ClaimTypes.Email)?.Value ??
                    User.FindFirst("email")?.Value ??
