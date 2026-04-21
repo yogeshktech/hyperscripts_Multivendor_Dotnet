@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Cors;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.IdentityModel.Tokens;
+using System.Text.Json;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
@@ -267,10 +268,30 @@ namespace elemechWisetrack.Controllers
                     return Unauthorized(new { success = false, message = "Invalid token. Vendor email not found." });
                 }
 
-                var form = await Request.ReadFormAsync();
-                string currentPassword = form["currentPassword"];
-                string newPassword = form["newPassword"];
-                string confirmPassword = form["confirmPassword"];
+                string currentPassword = string.Empty;
+                string newPassword = string.Empty;
+                string confirmPassword = string.Empty;
+
+                if (Request.HasFormContentType)
+                {
+                    var form = await Request.ReadFormAsync();
+                    currentPassword = form["currentPassword"];
+                    newPassword = form["newPassword"];
+                    confirmPassword = form["confirmPassword"];
+                }
+                else
+                {
+                    using var reader = new StreamReader(Request.Body);
+                    var body = await reader.ReadToEndAsync();
+                    if (!string.IsNullOrWhiteSpace(body))
+                    {
+                        using var json = JsonDocument.Parse(body);
+                        var root = json.RootElement;
+                        currentPassword = root.TryGetProperty("currentPassword", out var cp) ? cp.GetString() ?? "" : "";
+                        newPassword = root.TryGetProperty("newPassword", out var np) ? np.GetString() ?? "" : "";
+                        confirmPassword = root.TryGetProperty("confirmPassword", out var rp) ? rp.GetString() ?? "" : "";
+                    }
+                }
 
                 if (string.IsNullOrWhiteSpace(currentPassword) ||
                     string.IsNullOrWhiteSpace(newPassword) ||
@@ -284,7 +305,8 @@ namespace elemechWisetrack.Controllers
                     return BadRequest(new { success = false, message = "New password and confirm password do not match." });
                 }
 
-                var user = await _userManager.FindByEmailAsync(userEmail);
+                var user = await _userManager.FindByEmailAsync(userEmail)
+                           ?? await _userManager.FindByNameAsync(userEmail);
                 if (user == null)
                 {
                     return NotFound(new { success = false, message = "Vendor account not found." });
@@ -302,7 +324,7 @@ namespace elemechWisetrack.Controllers
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error while changing vendor password");
-                return StatusCode(500, new { success = false, message = "Error while changing password." });
+                return StatusCode(500, new { success = false, message = $"Error while changing password: {ex.Message}" });
             }
         }
 
