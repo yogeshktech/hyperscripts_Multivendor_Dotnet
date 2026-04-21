@@ -10,6 +10,7 @@ using System.Text.Json;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
+using UM = elemechWisetrack.UserManager;
 
 namespace elemechWisetrack.Controllers
 {
@@ -312,11 +313,26 @@ namespace elemechWisetrack.Controllers
                     return NotFound(new { success = false, message = "Vendor account not found." });
                 }
 
-                var result = await _userManager.ChangePasswordAsync(user, currentPassword, newPassword);
-                if (!result.Succeeded)
+                var currentPasswordOk = await _userManager.CheckPasswordAsync(user, currentPassword);
+                if (!currentPasswordOk)
                 {
-                    var firstError = result.Errors.FirstOrDefault()?.Description ?? "Unable to change password.";
-                    return BadRequest(new { success = false, message = firstError });
+                    return BadRequest(new { success = false, message = "Current password is incorrect." });
+                }
+
+                // Use existing reset-password flow (already stable in this codebase)
+                // to avoid provider-specific SaveChanges issues seen with ChangePasswordAsync.
+                var token = await _userManager.GeneratePasswordResetTokenAsync(user);
+                UM.ResetPasswordModel resetPasswordModel = new UM.ResetPasswordModel
+                {
+                    UserEmail = user.UserName,
+                    NewPassword = newPassword,
+                    Token = token,
+                    ChangedBy = userEmail
+                };
+                var resetResult = await _applicationUserManagement.ResetPasswordAsync(resetPasswordModel);
+                if (!resetResult.Item1)
+                {
+                    return BadRequest(new { success = false, message = resetResult.Item2 ?? "Unable to change password." });
                 }
 
                 return Ok(new { success = true, message = "Password changed successfully." });
