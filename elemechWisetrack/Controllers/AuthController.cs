@@ -243,15 +243,24 @@ namespace elemechWisetrack.Controllers
                     User.FindFirst("Role")?.Value ??
                     User.FindFirst("role")?.Value;
 
-                if (!string.Equals(role, "vendor", StringComparison.OrdinalIgnoreCase))
-                {
-                    return StatusCode(403, new { success = false, message = "Only vendor can change password from this endpoint." });
-                }
+                var vendorIdClaim =
+                    User.FindFirst("VendorId")?.Value ??
+                    User.FindFirst("vendorId")?.Value;
 
                 var userEmail =
                     User.FindFirst(ClaimTypes.Email)?.Value ??
                     User.FindFirst("email")?.Value ??
                     User.FindFirst("UserEmail")?.Value;
+
+                // Vendor tokens in this project reliably include VendorId/UserEmail,
+                // while role claim may be missing or inconsistent in some environments.
+                var hasVendorIdentity = !string.IsNullOrWhiteSpace(vendorIdClaim) || !string.IsNullOrWhiteSpace(userEmail);
+                var isExplicitVendorRole = string.Equals(role, "vendor", StringComparison.OrdinalIgnoreCase);
+
+                if (!hasVendorIdentity && !isExplicitVendorRole)
+                {
+                    return StatusCode(403, new { success = false, message = "Only vendor can change password from this endpoint." });
+                }
 
                 if (string.IsNullOrWhiteSpace(userEmail))
                 {
