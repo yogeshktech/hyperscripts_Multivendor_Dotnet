@@ -85,20 +85,34 @@ namespace elemechWisetrack.Controllers
         [HttpGet]
         public async Task<IActionResult> GetBankDetailByUserId(string userId)
         {
-            var loggedInUserId =
+            var role =
+                User.FindFirst(ClaimTypes.Role)?.Value ??
+                User.FindFirst("Role")?.Value ??
+                User.FindFirst("role")?.Value;
+
+            var tokenVendorId =
                 User.FindFirst("VendorId")?.Value ??
-                User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+                User.FindFirst("vendorId")?.Value;
 
-            if (string.IsNullOrWhiteSpace(loggedInUserId))
+            var tokenUserId =
+                User.FindFirst("UserId")?.Value ??
+                User.FindFirst("userId")?.Value;
+
+            // Superadmin/admin should fetch vendor by route userId.
+            // Vendor should only fetch own bank record from token claims.
+            var isVendor = string.Equals(role, "vendor", StringComparison.OrdinalIgnoreCase);
+            var effectiveUserId = isVendor
+                ? (!string.IsNullOrWhiteSpace(tokenVendorId) ? tokenVendorId : tokenUserId)
+                : userId;
+
+            if (string.IsNullOrWhiteSpace(effectiveUserId))
             {
-                return Unauthorized(new { Success = false, Message = "Vendor identity not found in token" });
+                return BadRequest(new { Success = false, Message = "UserId is required" });
             }
-
-            userId = loggedInUserId;
 
             try
             {
-                var data = await _businessLayer.GetBankDetailByUserId(userId);
+                var data = await _businessLayer.GetBankDetailByUserId(effectiveUserId);
 
                 if (data == null)
                 {
