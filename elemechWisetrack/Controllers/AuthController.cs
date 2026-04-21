@@ -231,7 +231,72 @@ namespace elemechWisetrack.Controllers
             var result = await _businessLayer.ResetPasswordByAdmin(form, loggedInUser);
             return Ok(result);
         }
-    
+
+        [HttpPost("vendor/change-password")]
+        [Authorize]
+        public async Task<IActionResult> ChangeVendorPassword()
+        {
+            try
+            {
+                var role =
+                    User.FindFirst(ClaimTypes.Role)?.Value ??
+                    User.FindFirst("Role")?.Value ??
+                    User.FindFirst("role")?.Value;
+
+                if (!string.Equals(role, "vendor", StringComparison.OrdinalIgnoreCase))
+                {
+                    return StatusCode(403, new { success = false, message = "Only vendor can change password from this endpoint." });
+                }
+
+                var userEmail =
+                    User.FindFirst(ClaimTypes.Email)?.Value ??
+                    User.FindFirst("email")?.Value ??
+                    User.FindFirst("UserEmail")?.Value;
+
+                if (string.IsNullOrWhiteSpace(userEmail))
+                {
+                    return Unauthorized(new { success = false, message = "Invalid token. Vendor email not found." });
+                }
+
+                var form = await Request.ReadFormAsync();
+                string currentPassword = form["currentPassword"];
+                string newPassword = form["newPassword"];
+                string confirmPassword = form["confirmPassword"];
+
+                if (string.IsNullOrWhiteSpace(currentPassword) ||
+                    string.IsNullOrWhiteSpace(newPassword) ||
+                    string.IsNullOrWhiteSpace(confirmPassword))
+                {
+                    return BadRequest(new { success = false, message = "Current password, new password and confirm password are required." });
+                }
+
+                if (!string.Equals(newPassword, confirmPassword, StringComparison.Ordinal))
+                {
+                    return BadRequest(new { success = false, message = "New password and confirm password do not match." });
+                }
+
+                var user = await _userManager.FindByEmailAsync(userEmail);
+                if (user == null)
+                {
+                    return NotFound(new { success = false, message = "Vendor account not found." });
+                }
+
+                var result = await _userManager.ChangePasswordAsync(user, currentPassword, newPassword);
+                if (!result.Succeeded)
+                {
+                    var firstError = result.Errors.FirstOrDefault()?.Description ?? "Unable to change password.";
+                    return BadRequest(new { success = false, message = firstError });
+                }
+
+                return Ok(new { success = true, message = "Password changed successfully." });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error while changing vendor password");
+                return StatusCode(500, new { success = false, message = "Error while changing password." });
+            }
+        }
+
 
 
 }
