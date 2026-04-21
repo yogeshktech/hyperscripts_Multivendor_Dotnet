@@ -3,6 +3,7 @@ using elemechWisetrack.others;
 using Microsoft.AspNetCore.Identity;
 using System.ComponentModel.DataAnnotations;
 using System.Web;
+using System.Reflection;
 
 namespace elemechWisetrack.UserManager
 {
@@ -47,6 +48,44 @@ namespace elemechWisetrack.UserManager
             //_configuration = configuration;
             _roleManager = roleManager;
             this.DbCon = this._configuration.GetConnectionString("AppDbContextConnection");
+        }
+
+        private void NormalizeDateTimesToUtc(ApplicationUser user)
+        {
+            if (user == null) return;
+            var props = typeof(ApplicationUser).GetProperties(BindingFlags.Public | BindingFlags.Instance);
+            foreach (var prop in props)
+            {
+                if (!prop.CanRead || !prop.CanWrite) continue;
+
+                if (prop.PropertyType == typeof(DateTime))
+                {
+                    var dt = (DateTime)prop.GetValue(user);
+                    if (dt == default) continue;
+                    if (dt.Kind == DateTimeKind.Unspecified)
+                    {
+                        prop.SetValue(user, DateTime.SpecifyKind(dt, DateTimeKind.Utc));
+                    }
+                    else if (dt.Kind == DateTimeKind.Local)
+                    {
+                        prop.SetValue(user, dt.ToUniversalTime());
+                    }
+                }
+                else if (prop.PropertyType == typeof(DateTime?))
+                {
+                    var dt = (DateTime?)prop.GetValue(user);
+                    if (!dt.HasValue) continue;
+                    var value = dt.Value;
+                    if (value.Kind == DateTimeKind.Unspecified)
+                    {
+                        prop.SetValue(user, (DateTime?)DateTime.SpecifyKind(value, DateTimeKind.Utc));
+                    }
+                    else if (value.Kind == DateTimeKind.Local)
+                    {
+                        prop.SetValue(user, (DateTime?)value.ToUniversalTime());
+                    }
+                }
+            }
         }
 
         public async Task<bool> AddUser(ApplicationUser user, string password)
@@ -159,7 +198,7 @@ namespace elemechWisetrack.UserManager
                 IdentityResult result = await _userManager.ResetPasswordAsync(user, model.Token, model.NewPassword);
                 if (result.Succeeded)
                 {
-                    DateTime dateTime = DateTime.Now;
+                    DateTime dateTime = DateTime.UtcNow;
                     DateTimeOffset dateTimeOffset = new DateTimeOffset(dateTime);
                     long unixTimestamp = dateTimeOffset.ToUnixTimeSeconds();
 
@@ -188,10 +227,11 @@ namespace elemechWisetrack.UserManager
         }
         public async Task<int> UpdateUser(ApplicationUser user)
         {
-            DateTime dateTime = DateTime.Now;
+            DateTime dateTime = DateTime.UtcNow;
             DateTimeOffset dateTimeOffset = new DateTimeOffset(dateTime);
             long unixTimestamp = dateTimeOffset.ToUnixTimeSeconds();
             user.PasswordChangeTime = unixTimestamp;
+            NormalizeDateTimesToUtc(user);
             IdentityResult result = await _userManager.UpdateAsync(user);
             if (result.Succeeded)
             {
