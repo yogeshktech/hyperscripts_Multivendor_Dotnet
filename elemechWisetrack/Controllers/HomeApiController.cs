@@ -28,7 +28,9 @@ public class HomeApiController : ControllerBase
 
         await Task.WhenAll(bannersTask, categoriesTask, brandsTask, productsTask);
 
-        var banners = FilterActiveBanners(await bannersTask).Take(10).ToList();
+        // Homepage needs up to 14 banner slots: 7 hero + 2 mid + 1 mega + 4 offer.
+        // We keep a little headroom (25) so future layout tweaks don't truncate.
+        var banners = FilterActiveBanners(await bannersTask).Take(25).ToList();
         var categories = BuildHomeCategories(await categoriesTask).Take(20).ToList();
         var brands = BuildActiveBrands(await brandsTask).Take(20).ToList();
         var allProducts = BuildHomeProducts(await productsTask);
