@@ -1153,25 +1153,28 @@ namespace elemechWisetrack.DataBaseLayer
             // ============================
             // 🔹 1. GET USER ID
             // ============================
-            string userQuery = @"SELECT ""Id"" FROM ""AspNetUsers"" WHERE ""Email""=@Email LIMIT 1";
+            string userQuery = @"SELECT ""Id"", COALESCE(LOWER(""sourcetype""), '') FROM ""AspNetUsers"" WHERE ""Email""=@Email LIMIT 1";
 
             Guid userId;
+            string sourceType = "";
 
             using (var cmd = new NpgsqlCommand(userQuery, conn))
             {
                 cmd.Parameters.AddWithValue("@Email", email);
-                var result = await cmd.ExecuteScalarAsync();
-
-                if (result == null)
+                using var userReader = await cmd.ExecuteReaderAsync();
+                if (!await userReader.ReadAsync())
                     return new { success = false, message = "User not found" };
-
-                userId = Guid.Parse(result.ToString());
+                userId = userReader.GetGuid(0);
+                sourceType = userReader.IsDBNull(1) ? "" : userReader.GetString(1);
             }
 
             // ============================
             // 🔹 2. GET ORDERS + ITEMS + ADDRESS
             // ============================
-            string query = @"
+            string query;
+            if (sourceType == "vendor")
+            {
+                query = @"
 SELECT 
     o.id AS order_id,
     o.total_amount,
@@ -1199,20 +1202,108 @@ SELECT
     oi.discount,
 
     p.name,
-    p.mainimage
+    p.mainimage,
+    TRIM(CONCAT(COALESCE(u.""FirstName"", ''), ' ', COALESCE(u.""LastName"", ''))) AS vendor_name
 
 FROM orders o
 LEFT JOIN address_details a ON a.id = o.address_id
 LEFT JOIN order_items oi ON oi.order_id = o.id
 LEFT JOIN products p ON p.id = oi.product_id
+LEFT JOIN ""AspNetUsers"" u ON u.""Id""::text = p.createdby::text
+
+WHERE p.createdby::text = @userIdText
+
+ORDER BY o.created_at DESC";
+            }
+            else if (sourceType == "superadmin")
+            {
+                query = @"
+SELECT 
+    o.id AS order_id,
+    o.total_amount,
+    o.discount_amount,
+    o.final_amount,
+    o.payment_method,
+    o.payment_status,
+    o.order_status,
+    o.created_at,
+
+    -- Address
+    a.id AS address_id,
+    a.full_name,
+    a.phone_number,
+    a.address_line1,
+    a.address_line2,
+    a.city,
+    a.state,
+    a.postal_code,
+
+    -- Items
+    oi.product_id,
+    oi.quantity,
+    oi.price,
+    oi.discount,
+
+    p.name,
+    p.mainimage,
+    TRIM(CONCAT(COALESCE(u.""FirstName"", ''), ' ', COALESCE(u.""LastName"", ''))) AS vendor_name
+
+FROM orders o
+LEFT JOIN address_details a ON a.id = o.address_id
+LEFT JOIN order_items oi ON oi.order_id = o.id
+LEFT JOIN products p ON p.id = oi.product_id
+LEFT JOIN ""AspNetUsers"" u ON u.""Id""::text = p.createdby::text
+
+ORDER BY o.created_at DESC";
+            }
+            else
+            {
+                query = @"
+SELECT 
+    o.id AS order_id,
+    o.total_amount,
+    o.discount_amount,
+    o.final_amount,
+    o.payment_method,
+    o.payment_status,
+    o.order_status,
+    o.created_at,
+
+    -- Address
+    a.id AS address_id,
+    a.full_name,
+    a.phone_number,
+    a.address_line1,
+    a.address_line2,
+    a.city,
+    a.state,
+    a.postal_code,
+
+    -- Items
+    oi.product_id,
+    oi.quantity,
+    oi.price,
+    oi.discount,
+
+    p.name,
+    p.mainimage,
+    TRIM(CONCAT(COALESCE(u.""FirstName"", ''), ' ', COALESCE(u.""LastName"", ''))) AS vendor_name
+
+FROM orders o
+LEFT JOIN address_details a ON a.id = o.address_id
+LEFT JOIN order_items oi ON oi.order_id = o.id
+LEFT JOIN products p ON p.id = oi.product_id
+LEFT JOIN ""AspNetUsers"" u ON u.""Id""::text = p.createdby::text
 
 WHERE o.user_email = @email
 AND o.order_status != 'DELIVERED'
 
 ORDER BY o.created_at DESC";
+            }
 
             using var cmd2 = new NpgsqlCommand(query, conn);
             cmd2.Parameters.AddWithValue("@email", email);
+            cmd2.Parameters.AddWithValue("@userIdText", userId.ToString());
 
             using var reader = await cmd2.ExecuteReaderAsync();
 
@@ -1261,7 +1352,8 @@ ORDER BY o.created_at DESC";
                         Price = reader.GetDecimal(18),
                         Discount = reader.IsDBNull(19) ? 0 : reader.GetDecimal(19),
                         ProductName = reader.IsDBNull(20) ? null : reader.GetString(20),
-                        ProductImage = reader.IsDBNull(21) ? null : reader.GetString(21)
+                        ProductImage = reader.IsDBNull(21) ? null : reader.GetString(21),
+                        VendorName = reader.IsDBNull(22) ? null : reader.GetString(22)
                     };
 
                     ((List<object>)orderDict[orderId].Items).Add(item);
