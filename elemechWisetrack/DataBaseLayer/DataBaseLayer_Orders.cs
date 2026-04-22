@@ -1171,51 +1171,24 @@ namespace elemechWisetrack.DataBaseLayer
             // ============================
             // 🔹 2. GET ORDERS + ITEMS + ADDRESS
             // ============================
-            string query;
-            if (sourceType == "vendor")
+            var isSuperAdmin = sourceType == "superadmin";
+            if (!isSuperAdmin)
             {
-                query = @"
-SELECT 
-    o.id AS order_id,
-    o.total_amount,
-    o.discount_amount,
-    o.final_amount,
-    o.payment_method,
-    o.payment_status,
-    o.order_status,
-    o.created_at,
+                const string roleSql = @"
+SELECT 1
+FROM ""AspNetUserRoles"" ur
+INNER JOIN ""AspNetRoles"" r ON r.""Id"" = ur.""RoleId""
+WHERE ur.""UserId""::text = @uid
+  AND UPPER(r.""Name"") = 'SUPERADMIN'
+LIMIT 1;";
 
-    -- Address
-    a.id AS address_id,
-    a.full_name,
-    a.phone_number,
-    a.address_line1,
-    a.address_line2,
-    a.city,
-    a.state,
-    a.postal_code,
-
-    -- Items
-    oi.product_id,
-    oi.quantity,
-    oi.price,
-    oi.discount,
-
-    p.name,
-    p.mainimage,
-    TRIM(CONCAT(COALESCE(u.""FirstName"", ''), ' ', COALESCE(u.""LastName"", ''))) AS vendor_name
-
-FROM orders o
-LEFT JOIN address_details a ON a.id = o.address_id
-LEFT JOIN order_items oi ON oi.order_id = o.id
-LEFT JOIN products p ON p.id = oi.product_id
-LEFT JOIN ""AspNetUsers"" u ON u.""Id""::text = p.createdby::text
-
-WHERE p.createdby::text = @userIdText
-
-ORDER BY o.created_at DESC";
+                using var roleCmd = new NpgsqlCommand(roleSql, conn);
+                roleCmd.Parameters.AddWithValue("@uid", userId.ToString());
+                isSuperAdmin = (await roleCmd.ExecuteScalarAsync()) != null;
             }
-            else if (sourceType == "superadmin")
+
+            string query;
+            if (isSuperAdmin)
             {
                 query = @"
 SELECT 
@@ -1295,8 +1268,8 @@ LEFT JOIN order_items oi ON oi.order_id = o.id
 LEFT JOIN products p ON p.id = oi.product_id
 LEFT JOIN ""AspNetUsers"" u ON u.""Id""::text = p.createdby::text
 
-WHERE o.user_email = @email
-AND o.order_status != 'DELIVERED'
+WHERE (o.user_email = @email AND o.order_status != 'DELIVERED')
+   OR p.createdby::text = @userIdText
 
 ORDER BY o.created_at DESC";
             }
