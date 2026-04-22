@@ -18,6 +18,7 @@ namespace elemechWisetrack.Controllers
         }
 
         [HttpGet("vendor")]
+        [Authorize(Roles = "VENDOR")]
         public async Task<IActionResult> VendorDashboard()
         {
             var email =

@@ -98,6 +98,9 @@ namespace elemechWisetrack.Controllers
             _logger.LogInformation("Generating JWT for user: {Email}", userInfo.Email);
             var securityKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_config["Jwt:Key"]));
             var credentials = new SigningCredentials(securityKey, SecurityAlgorithms.HmacSha256);
+            var userRoles = await _userManager.GetRolesAsync(userInfo);
+            var isVendor = userRoles.Any(r => string.Equals(r, "VENDOR", StringComparison.OrdinalIgnoreCase));
+
             var claims = new List<Claim>
 {
     new Claim(JwtRegisteredClaimNames.Name, userInfo.FirstName ?? ""),
@@ -109,7 +112,6 @@ namespace elemechWisetrack.Controllers
     new Claim("UserOrg", userInfo.OrgId ?? ""),
     new Claim("AccessKey", userInfo.AccessKey ?? ""),
     new Claim("Status", userInfo.Status ?? ""),
-    new Claim("VendorId", userInfo.Id ?? ""),
     new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
     new Claim(
         JwtRegisteredClaimNames.Iat,
@@ -118,7 +120,11 @@ namespace elemechWisetrack.Controllers
     )
 };
 
-            var userRoles = await _userManager.GetRolesAsync(userInfo);
+            if (isVendor && !string.IsNullOrWhiteSpace(userInfo.Id))
+            {
+                claims.Add(new Claim("VendorId", userInfo.Id));
+            }
+
             foreach (var userRole in userRoles)
             {
                 claims.Add(new Claim(ClaimTypes.Role, userRole));
