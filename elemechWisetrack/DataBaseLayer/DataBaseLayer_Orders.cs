@@ -1149,13 +1149,20 @@ namespace elemechWisetrack.DataBaseLayer
         {
             using var conn = new NpgsqlConnection(DbConnection);
             await conn.OpenAsync();
+            
+            static Guid? ParseGuidFlexible(object? value)
+            {
+                if (value == null || value == DBNull.Value) return null;
+                if (value is Guid g) return g;
+                return Guid.TryParse(value.ToString(), out var parsed) ? parsed : null;
+            }
 
             // ============================
             // 🔹 1. GET USER ID
             // ============================
             string userQuery = @"SELECT ""Id"", COALESCE(LOWER(""sourcetype""), '') FROM ""AspNetUsers"" WHERE ""Email""=@Email LIMIT 1";
 
-            Guid userId;
+            string userIdText = "";
             string sourceType = "";
 
             using (var cmd = new NpgsqlCommand(userQuery, conn))
@@ -1164,25 +1171,22 @@ namespace elemechWisetrack.DataBaseLayer
                 using var userReader = await cmd.ExecuteReaderAsync();
                 if (!await userReader.ReadAsync())
                     return new { success = false, message = "User not found" };
-                userId = userReader.GetGuid(0);
+                userIdText = userReader.IsDBNull(0) ? "" : userReader.GetValue(0).ToString() ?? "";
                 sourceType = userReader.IsDBNull(1) ? "" : userReader.GetString(1);
             }
 
-            var requestedScope = (roleOrSourceType ?? "").Trim().ToLowerInvariant();
-            var effectiveScope = sourceType;
-            if (requestedScope.Contains("superadmin") || requestedScope.Contains("admin") || requestedScope == "internal")
-                effectiveScope = "superadmin";
-            else if (requestedScope.Contains("vendor"))
-                effectiveScope = "vendor";
+            // Scope resolution should be privilege-safe:
+            // determine access by DB roles/sourceType, not by incoming role text.
+            var effectiveScope = "customer";
 
             // ============================
             // 🔹 2. GET ORDERS + ITEMS + ADDRESS
             // ============================
             string query;
-            var isSuperAdmin = effectiveScope == "superadmin";
-            if (!isSuperAdmin)
-            {
-                const string roleSql = @"
+            var isSuperAdmin = false;
+            var isVendor = false;
+
+            const string superAdminRoleSql = @"
 SELECT 1
 FROM ""AspNetUserRoles"" ur
 INNER JOIN ""AspNetRoles"" r ON r.""Id"" = ur.""RoleId""
@@ -1190,10 +1194,31 @@ WHERE ur.""UserId""::text = @uid
   AND UPPER(r.""Name"") = 'SUPERADMIN'
 LIMIT 1;";
 
-                using var roleCmd = new NpgsqlCommand(roleSql, conn);
-                roleCmd.Parameters.AddWithValue("@uid", userId.ToString());
+            using (var roleCmd = new NpgsqlCommand(superAdminRoleSql, conn))
+            {
+                roleCmd.Parameters.AddWithValue("@uid", userIdText);
                 isSuperAdmin = (await roleCmd.ExecuteScalarAsync()) != null;
             }
+
+            if (!isSuperAdmin)
+            {
+                const string vendorRoleSql = @"
+SELECT 1
+FROM ""AspNetUserRoles"" ur
+INNER JOIN ""AspNetRoles"" r ON r.""Id"" = ur.""RoleId""
+WHERE ur.""UserId""::text = @uid
+  AND UPPER(r.""Name"") = 'VENDOR'
+LIMIT 1;";
+
+                using var vendorRoleCmd = new NpgsqlCommand(vendorRoleSql, conn);
+                vendorRoleCmd.Parameters.AddWithValue("@uid", userIdText);
+                isVendor = (await vendorRoleCmd.ExecuteScalarAsync()) != null;
+            }
+
+            if (isSuperAdmin)
+                effectiveScope = "superadmin";
+            else if (isVendor || sourceType == "vendor")
+                effectiveScope = "vendor";
 
             if (isSuperAdmin)
             {
@@ -1326,7 +1351,7 @@ ORDER BY o.created_at DESC";
 
             using var cmd2 = new NpgsqlCommand(query, conn);
             cmd2.Parameters.AddWithValue("@email", email);
-            cmd2.Parameters.AddWithValue("@userIdText", userId.ToString().ToLowerInvariant());
+            cmd2.Parameters.AddWithValue("@userIdText", userIdText.ToLowerInvariant());
 
             using var reader = await cmd2.ExecuteReaderAsync();
 
@@ -1334,13 +1359,15 @@ ORDER BY o.created_at DESC";
 
             while (await reader.ReadAsync())
             {
-                var orderId = reader.GetGuid(0);
+                var orderId = ParseGuidFlexible(reader.GetValue(0));
+                if (orderId == null)
+                    continue;
 
-                if (!orderDict.ContainsKey(orderId))
+                if (!orderDict.ContainsKey(orderId.Value))
                 {
-                    orderDict[orderId] = new
+                    orderDict[orderId.Value] = new
                     {
-                        OrderId = orderId,
+                        OrderId = orderId.Value,
                         TotalAmount = reader.IsDBNull(1) ? 0 : reader.GetDecimal(1),
                         Discount = reader.IsDBNull(2) ? 0 : reader.GetDecimal(2),
                         FinalAmount = reader.IsDBNull(3) ? 0 : reader.GetDecimal(3),
@@ -1351,7 +1378,7 @@ ORDER BY o.created_at DESC";
 
                         Address = new
                         {
-                            AddressId = reader.IsDBNull(8) ? Guid.Empty : reader.GetGuid(8),
+                            AddressId = ParseGuidFlexible(reader.IsDBNull(8) ? null : reader.GetValue(8)) ?? Guid.Empty,
                             Name = reader.IsDBNull(9) ? null : reader.GetString(9),
                             Phone = reader.IsDBNull(10) ? null : reader.GetString(10),
                             AddressLine1 = reader.IsDBNull(11) ? null : reader.GetString(11),
@@ -1368,9 +1395,10 @@ ORDER BY o.created_at DESC";
                 // 🔹 Add items
                 if (!reader.IsDBNull(16))
                 {
+                    var productId = ParseGuidFlexible(reader.GetValue(16));
                     var item = new
                     {
-                        ProductId = reader.GetGuid(16),
+                        ProductId = productId ?? Guid.Empty,
                         Quantity = reader.GetInt32(17),
                         Price = reader.GetDecimal(18),
                         Discount = reader.IsDBNull(19) ? 0 : reader.GetDecimal(19),
@@ -1379,7 +1407,7 @@ ORDER BY o.created_at DESC";
                         VendorName = reader.IsDBNull(22) ? null : reader.GetString(22)
                     };
 
-                    ((List<object>)orderDict[orderId].Items).Add(item);
+                    ((List<object>)orderDict[orderId.Value].Items).Add(item);
                 }
             }
 
