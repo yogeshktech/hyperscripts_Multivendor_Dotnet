@@ -1291,13 +1291,13 @@ ORDER BY o.created_at DESC";
                     orderDict[orderId] = new
                     {
                         OrderId = orderId,
-                        TotalAmount = reader.GetDecimal(1),
+                        TotalAmount = reader.IsDBNull(1) ? 0 : reader.GetDecimal(1),
                         Discount = reader.IsDBNull(2) ? 0 : reader.GetDecimal(2),
-                        FinalAmount = reader.GetDecimal(3),
-                        PaymentMethod = reader.GetString(4),
-                        PaymentStatus = reader.GetString(5),
-                        OrderStatus = reader.GetString(6),
-                        CreatedAt = reader.GetDateTime(7),
+                        FinalAmount = reader.IsDBNull(3) ? 0 : reader.GetDecimal(3),
+                        PaymentMethod = reader.IsDBNull(4) ? "" : reader.GetString(4),
+                        PaymentStatus = reader.IsDBNull(5) ? "" : reader.GetString(5),
+                        OrderStatus = reader.IsDBNull(6) ? "" : reader.GetString(6),
+                        CreatedAt = reader.IsDBNull(7) ? DateTime.MinValue : reader.GetDateTime(7),
 
                         Address = new
                         {
