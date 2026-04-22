@@ -186,7 +186,7 @@ public class HomeApiController : ControllerBase
 
     private static bool TryGetBool(JsonElement row, string key, bool defaultValue)
     {
-        if (!row.TryGetProperty(key, out var value))
+        if (!TryGetPropertyIgnoreCase(row, key, out var value))
         {
             return defaultValue;
         }
@@ -206,7 +206,7 @@ public class HomeApiController : ControllerBase
 
     private static string? TryGetString(JsonElement row, string key)
     {
-        if (!row.TryGetProperty(key, out var value) || value.ValueKind == JsonValueKind.Null)
+        if (!TryGetPropertyIgnoreCase(row, key, out var value) || value.ValueKind == JsonValueKind.Null)
         {
             return null;
         }
@@ -220,6 +220,32 @@ public class HomeApiController : ControllerBase
     {
         var raw = TryGetString(row, key);
         return Guid.TryParse(raw, out var parsed) ? parsed : null;
+    }
+
+    private static bool TryGetPropertyIgnoreCase(JsonElement row, string key, out JsonElement value)
+    {
+        if (row.ValueKind != JsonValueKind.Object)
+        {
+            value = default;
+            return false;
+        }
+
+        if (row.TryGetProperty(key, out value))
+        {
+            return true;
+        }
+
+        foreach (var prop in row.EnumerateObject())
+        {
+            if (string.Equals(prop.Name, key, StringComparison.OrdinalIgnoreCase))
+            {
+                value = prop.Value;
+                return true;
+            }
+        }
+
+        value = default;
+        return false;
     }
 
     private static decimal TryGetDecimal(JsonElement row, string key)
