@@ -80,6 +80,26 @@ namespace elemechWisetrack.DataBaseLayer
 
         public async Task<object> AddToCart(string email, string ip, AddToCartModel model)
         {
+            if (model is null)
+                return new { success = false, message = "Invalid request." };
+
+            try
+            {
+                return await AddToCartCore(email, ip, model);
+            }
+            catch (PostgresException pex) when (pex.SqlState == "42703")
+            {
+                // Shouldn't happen if schema matches code; keep cart usable.
+                return new { success = false, message = "Server configuration error. Please contact support." };
+            }
+            catch (Exception)
+            {
+                return new { success = false, message = "Could not add to cart. Please try again." };
+            }
+        }
+
+        private async Task<object> AddToCartCore(string email, string ip, AddToCartModel model)
+        {
             using var conn = new NpgsqlConnection(DbConnection);
             await conn.OpenAsync();
 
@@ -89,20 +109,18 @@ namespace elemechWisetrack.DataBaseLayer
             if (model.Quantity < 1)
                 return new { success = false, message = "Quantity must be at least 1." };
 
-            // --- Stock / availability (prevents cart quantities beyond on-hand) ---
+            // --- Stock / availability (int/numeric/smallint-safe reads) ---
             const string productSql = @"
                 SELECT
                     p.stockquantity,
                     COALESCE(p.trackinventory, TRUE),
-                    p.isdeleted,
-                    COALESCE(p.isactive, TRUE)
+                    p.isdeleted
                 FROM products p
                 WHERE p.id = @pid";
 
             int stock = 0;
             bool track = true;
             bool deleted;
-            bool active;
             using (var pCmd = new NpgsqlCommand(productSql, conn))
             {
                 pCmd.Parameters.AddWithValue("@pid", model.ProductId);
@@ -110,17 +128,22 @@ namespace elemechWisetrack.DataBaseLayer
                 if (!await r.ReadAsync())
                     return new { success = false, message = "Product not found." };
 
-                stock = r.IsDBNull(0) ? 0 : r.GetInt32(0);
-                track = r.IsDBNull(1) || r.GetBoolean(1);
-                deleted = !r.IsDBNull(2) && r.GetBoolean(2);
-                active = r.IsDBNull(3) || r.GetBoolean(3);
+                if (!r.IsDBNull(0))
+                {
+                    var raw = r.GetValue(0);
+                    stock = Convert.ToInt32(Convert.ToDecimal(raw));
+                }
+
+                if (!r.IsDBNull(1))
+                    track = Convert.ToBoolean(r.GetValue(1));
+                else
+                    track = true;
+
+                deleted = !r.IsDBNull(2) && Convert.ToBoolean(r.GetValue(2));
             }
 
             if (deleted)
                 return new { success = false, message = "This product is no longer available." };
-
-            if (!active)
-                return new { success = false, message = "This product is not available for purchase." };
 
             int inCart = 0;
             const string inCartSql = @"
@@ -133,7 +156,7 @@ namespace elemechWisetrack.DataBaseLayer
                 cCmd.Parameters.AddWithValue("@pid", model.ProductId);
                 var existing = await cCmd.ExecuteScalarAsync();
                 if (existing != null && existing != DBNull.Value)
-                    inCart = Convert.ToInt32(existing);
+                    inCart = Convert.ToInt32(Convert.ToDecimal(existing));
             }
 
             var newTotal = inCart + model.Quantity;

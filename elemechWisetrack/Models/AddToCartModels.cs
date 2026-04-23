@@ -1,9 +1,14 @@
-﻿namespace elemechWisetrack.Models
+﻿using System.Text.Json.Serialization;
+
+namespace elemechWisetrack.Models
 {
     public class AddToCartModel
     {
+        [JsonPropertyName("productId")]
         public Guid ProductId { get; set; }
+        [JsonPropertyName("quantity")]
         public int Quantity { get; set; }
+        [JsonPropertyName("price")]
         public decimal Price { get; set; }
     }
 
