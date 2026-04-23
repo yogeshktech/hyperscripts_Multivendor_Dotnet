@@ -86,6 +86,69 @@ namespace elemechWisetrack.DataBaseLayer
             var userId = await GetUserId(email, conn);
             var cartId = await GetOrCreateCart(userId, ip, conn);
 
+            if (model.Quantity < 1)
+                return new { success = false, message = "Quantity must be at least 1." };
+
+            // --- Stock / availability (prevents cart quantities beyond on-hand) ---
+            const string productSql = @"
+                SELECT
+                    p.stockquantity,
+                    COALESCE(p.trackinventory, TRUE),
+                    p.isdeleted,
+                    COALESCE(p.isactive, TRUE)
+                FROM products p
+                WHERE p.id = @pid";
+
+            int stock = 0;
+            bool track = true;
+            bool deleted;
+            bool active;
+            using (var pCmd = new NpgsqlCommand(productSql, conn))
+            {
+                pCmd.Parameters.AddWithValue("@pid", model.ProductId);
+                using var r = await pCmd.ExecuteReaderAsync();
+                if (!await r.ReadAsync())
+                    return new { success = false, message = "Product not found." };
+
+                stock = r.IsDBNull(0) ? 0 : r.GetInt32(0);
+                track = r.IsDBNull(1) || r.GetBoolean(1);
+                deleted = !r.IsDBNull(2) && r.GetBoolean(2);
+                active = r.IsDBNull(3) || r.GetBoolean(3);
+            }
+
+            if (deleted)
+                return new { success = false, message = "This product is no longer available." };
+
+            if (!active)
+                return new { success = false, message = "This product is not available for purchase." };
+
+            int inCart = 0;
+            const string inCartSql = @"
+                SELECT COALESCE(quantity, 0) FROM cart_items
+                WHERE cart_id = @cid AND product_id = @pid
+                LIMIT 1";
+            using (var cCmd = new NpgsqlCommand(inCartSql, conn))
+            {
+                cCmd.Parameters.AddWithValue("@cid", cartId);
+                cCmd.Parameters.AddWithValue("@pid", model.ProductId);
+                var existing = await cCmd.ExecuteScalarAsync();
+                if (existing != null && existing != DBNull.Value)
+                    inCart = Convert.ToInt32(existing);
+            }
+
+            var newTotal = inCart + model.Quantity;
+            if (track && newTotal > stock)
+            {
+                var left = Math.Max(0, stock - inCart);
+                return new
+                {
+                    success = false,
+                    message = left <= 0
+                        ? "This product is out of stock."
+                        : $"Only {left} more unit(s) can be added (limited stock)."
+                };
+            }
+
             string query = @"
                 INSERT INTO cart_items (cart_id, product_id, quantity, price)
                 VALUES (@cart_id, @product_id, @quantity, @price)
@@ -100,7 +163,7 @@ namespace elemechWisetrack.DataBaseLayer
 
             await cmd.ExecuteNonQueryAsync();
 
-            return new { Success = true };
+            return new { success = true, Success = true };
         }
         //    public async Task<object> GetCart(string email, string ip)
         //    {
@@ -637,6 +700,36 @@ namespace elemechWisetrack.DataBaseLayer
 
                 if (model.Action == "ADD")
                 {
+                    int onHand = 0;
+                    bool trackInv = true;
+                    using (var stockCmd = new NpgsqlCommand(@"
+                        SELECT COALESCE(p.stockquantity, 0), COALESCE(p.trackinventory, TRUE)
+                        FROM products p WHERE p.id = @pid", conn, transaction))
+                    {
+                        stockCmd.Parameters.AddWithValue("@pid", model.ProductId);
+                        using var sr = await stockCmd.ExecuteReaderAsync();
+                        if (!await sr.ReadAsync())
+                        {
+                            await transaction.RollbackAsync();
+                            return new { success = false, message = "Product not found" };
+                        }
+                        onHand = sr.GetInt32(0);
+                        trackInv = !sr.IsDBNull(1) && sr.GetBoolean(1);
+                    }
+
+                    var nextQty = itemId == Guid.Empty ? 1 : qty + 1;
+                    if (trackInv && nextQty > onHand)
+                    {
+                        await transaction.RollbackAsync();
+                        return new
+                        {
+                            success = false,
+                            message = onHand <= 0
+                                ? "This product is out of stock."
+                                : $"Only {onHand} unit(s) available in stock."
+                        };
+                    }
+
                     if (itemId == Guid.Empty)
                     {
                         // 👉 insert new item

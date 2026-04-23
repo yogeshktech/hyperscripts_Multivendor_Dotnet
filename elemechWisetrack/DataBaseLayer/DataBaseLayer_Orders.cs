@@ -219,20 +219,62 @@ namespace elemechWisetrack.DataBaseLayer
                     return new { success = false, message = "No items provided" };
 
                 var cartItems = new List<OrderItemModel>();
+                // Per-line inventory metadata for post-insert stock decrement. Only
+                // rows where <c>TrackInventory</c> is true participate.
+                var stockDecrements = new List<(Guid ProductId, int Qty, bool TrackInventory)>();
 
                 foreach (var item in model.Items)
                 {
-                    string productQuery = "SELECT discountprice FROM products WHERE id=@pid";
+                    if (item.Quantity < 1)
+                        return new { success = false, message = "Invalid quantity for an item." };
 
-                    using var cmd = new NpgsqlCommand(productQuery, conn, transaction);
-                    cmd.Parameters.AddWithValue("@pid", item.ProductId);
+                    // Lock the product row so two concurrent checkouts cannot oversell
+                    // the last unit between read and UPDATE.
+                    const string productQuery = @"
+                        SELECT
+                            p.discountprice,
+                            p.stockquantity,
+                            COALESCE(p.trackinventory, TRUE) AS trackinventory,
+                            p.isdeleted,
+                            p.isactive
+                        FROM products p
+                        WHERE p.id = @pid
+                        FOR UPDATE";
 
-                    var result = await cmd.ExecuteScalarAsync();
+                    int stockQty = 0;
+                    bool trackInv = true;
+                    bool isDeleted;
+                    bool isActive;
+                    decimal price;
 
-                    if (result == null)
-                        return new { success = false, message = "Invalid product" };
+                    using (var cmd = new NpgsqlCommand(productQuery, conn, transaction))
+                    {
+                        cmd.Parameters.AddWithValue("@pid", item.ProductId);
+                        using var reader = await cmd.ExecuteReaderAsync();
+                        if (!await reader.ReadAsync())
+                            return new { success = false, message = "Invalid product" };
 
-                    decimal price = (decimal)result;
+                        price = reader.GetDecimal(0);
+                        stockQty = reader.IsDBNull(1) ? 0 : reader.GetInt32(1);
+                        trackInv = !reader.IsDBNull(2) && reader.GetBoolean(2);
+                        isDeleted = !reader.IsDBNull(3) && reader.GetBoolean(3);
+                        isActive = reader.IsDBNull(4) || reader.GetBoolean(4);
+                    }
+
+                    if (isDeleted)
+                        return new { success = false, message = "A product in your order is no longer available." };
+
+                    if (!isActive)
+                        return new { success = false, message = "A product in your order is inactive." };
+
+                    if (trackInv && item.Quantity > stockQty)
+                    {
+                        return new
+                        {
+                            success = false,
+                            message = $"Insufficient stock. Only {stockQty} unit(s) available for this product."
+                        };
+                    }
 
                     cartItems.Add(new OrderItemModel
                     {
@@ -241,6 +283,8 @@ namespace elemechWisetrack.DataBaseLayer
                         Price = price,
                         Discount = 0
                     });
+
+                    stockDecrements.Add((item.ProductId, item.Quantity, trackInv));
                 }
 
                 // ============================
@@ -381,6 +425,31 @@ namespace elemechWisetrack.DataBaseLayer
                     cmd.Parameters.AddWithValue("@price", item.Price);
 
                     await cmd.ExecuteNonQueryAsync();
+                }
+
+                // ============================
+                // 🔹 7b. DECREMENT INVENTORY
+                // ============================
+                // Only when <c>trackinventory</c> is true (see validation loop above).
+                foreach (var sd in stockDecrements)
+                {
+                    if (!sd.TrackInventory) continue;
+
+                    const string decSql = @"
+                        UPDATE products
+                        SET stockquantity = stockquantity - @qty
+                        WHERE id = @id
+                          AND isdeleted = FALSE
+                          AND stockquantity >= @qty";
+
+                    using var decCmd = new NpgsqlCommand(decSql, conn, transaction);
+                    decCmd.Parameters.AddWithValue("@qty", sd.Qty);
+                    decCmd.Parameters.AddWithValue("@id", sd.ProductId);
+
+                    var affected = await decCmd.ExecuteNonQueryAsync();
+                    if (affected != 1)
+                        throw new InvalidOperationException(
+                            "Stock changed while placing the order. Please review your cart and try again.");
                 }
 
                 // ============================
