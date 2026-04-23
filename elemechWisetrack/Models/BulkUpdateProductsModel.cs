@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Text.Json.Serialization;
 
 namespace elemechWisetrack.Models
 {
@@ -16,5 +17,13 @@ namespace elemechWisetrack.Models
         public int? StockQuantity { get; set; }
         public bool? IsActive { get; set; }
         public bool? IsFeatured { get; set; }
+
+        /// <summary>
+        /// Server-side scoping hint populated by the controller for vendor
+        /// callers so the UPDATE only touches rows they own. It's never
+        /// accepted from the request body to prevent privilege escalation.
+        /// </summary>
+        [JsonIgnore]
+        public string? OwnerEmail { get; set; }
     }
 }

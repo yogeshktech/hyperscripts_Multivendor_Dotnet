@@ -192,10 +192,30 @@ namespace elemechWisetrack.Controllers
         /// all of them in a single statement.
         /// </summary>
         [HttpPost("bulk-update")]
+        [Authorize(Roles = "ADMIN, SUPERADMIN, VENDOR")]
         public async Task<IActionResult> BulkUpdate([FromBody] BulkUpdateProductsModel request)
         {
             if (request == null)
                 return BadRequest(new { success = false, message = "Request body is required." });
+
+            // When the caller is a VENDOR we must scope the UPDATE to only their
+            // own products — otherwise one vendor could mutate another vendor's
+            // stock/pricing by sending a list of IDs that don't belong to them.
+            var roles = User.FindAll(ClaimTypes.Role).Select(r => r.Value).ToList();
+            var isVendorOnly = roles.Any(r => string.Equals(r, "VENDOR", StringComparison.OrdinalIgnoreCase))
+                && !roles.Any(r => string.Equals(r, "ADMIN", StringComparison.OrdinalIgnoreCase))
+                && !roles.Any(r => string.Equals(r, "SUPERADMIN", StringComparison.OrdinalIgnoreCase));
+
+            if (isVendorOnly)
+            {
+                var email = User.FindFirst(ClaimTypes.Email)?.Value
+                    ?? User.FindFirst("email")?.Value
+                    ?? User.FindFirst("UserEmail")?.Value;
+                if (string.IsNullOrWhiteSpace(email))
+                    return Unauthorized(new { success = false, message = "Vendor email missing from token." });
+
+                request.OwnerEmail = email;
+            }
 
             var result = await _businessLayer.BulkUpdateProducts(request);
             return Ok(result);

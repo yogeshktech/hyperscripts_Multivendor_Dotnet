@@ -880,6 +880,21 @@ WHERE id = @Id";
             using var conn = new NpgsqlConnection(DbConnection);
             await conn.OpenAsync();
 
+            // If the caller is a vendor, resolve their internal user id up front so
+            // we can add an ownership clause to the UPDATE. Supplying only the id
+            // (rather than a join) keeps the UPDATE plan straightforward.
+            Guid? ownerId = null;
+            if (!string.IsNullOrWhiteSpace(request.OwnerEmail))
+            {
+                const string ownerSql = @"SELECT ""Id"" FROM ""AspNetUsers"" WHERE LOWER(""Email"") = LOWER(@Email) LIMIT 1";
+                using var ownerCmd = new NpgsqlCommand(ownerSql, conn);
+                ownerCmd.Parameters.AddWithValue("@Email", request.OwnerEmail);
+                var raw = await ownerCmd.ExecuteScalarAsync();
+                if (raw == null || !Guid.TryParse(raw.ToString(), out var parsed))
+                    return new { success = false, message = "Vendor account not found." };
+                ownerId = parsed;
+            }
+
             // `modifieddate` may not exist on older schemas — if the first run fails
             // with undefined_column we retry without it.
             async Task<int> TryRun(bool includeModifiedDate)
@@ -887,11 +902,13 @@ WHERE id = @Id";
                 var clauses = new List<string>(setClauses);
                 if (includeModifiedDate) clauses.Add("modifieddate = @ModifiedDate");
 
+                var ownerFilter = ownerId.HasValue ? " AND createdby::text = @OwnerId" : "";
+
                 var sql = $@"
                     UPDATE products
                     SET    {string.Join(", ", clauses)}
                     WHERE  id = ANY(@Ids)
-                      AND  isdeleted = false
+                      AND  isdeleted = false{ownerFilter}
                     RETURNING id;";
 
                 using var cmd = new NpgsqlCommand(sql, conn);
@@ -902,6 +919,7 @@ WHERE id = @Id";
                 if (request.IsFeatured.HasValue)    cmd.Parameters.AddWithValue("@IsFeatured", request.IsFeatured.Value);
                 if (includeModifiedDate)            cmd.Parameters.AddWithValue("@ModifiedDate", DateTime.UtcNow);
                 cmd.Parameters.AddWithValue("@Ids", parsedIds.ToArray());
+                if (ownerId.HasValue)               cmd.Parameters.AddWithValue("@OwnerId", ownerId.Value.ToString());
 
                 using var reader = await cmd.ExecuteReaderAsync();
                 var updated = 0;
