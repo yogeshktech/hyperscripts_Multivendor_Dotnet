@@ -14,6 +14,60 @@ namespace elemechWisetrack.DataBaseLayer
 
     public partial class DataBaseLayer
     {
+        // Process-wide flag: we only try to create the table once per app lifetime.
+        // First request runs the DDL, everything else short-circuits.
+        private static int _blogCommentsSchemaReady = 0;
+
+        /// <summary>
+        /// Creates the blog_comments table if it's missing. This exists because the
+        /// schema is managed with raw SQL files rather than EF migrations, so a fresh
+        /// deploy on a server that hasn't run the .sql file would otherwise 500 with
+        /// "relation blog_comments does not exist". Idempotent.
+        /// </summary>
+        private async Task EnsureBlogCommentsSchemaAsync(NpgsqlConnection con)
+        {
+            if (System.Threading.Interlocked.CompareExchange(ref _blogCommentsSchemaReady, 1, 0) != 0)
+                return;
+
+            const string ddl = @"
+                CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
+                CREATE TABLE IF NOT EXISTS blog_comments (
+                    id          UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+                    blog_id     UUID        NOT NULL REFERENCES blogs(id) ON DELETE CASCADE,
+                    parent_id   UUID        NULL REFERENCES blog_comments(id) ON DELETE CASCADE,
+                    user_id     UUID        NULL,
+                    name        TEXT        NOT NULL,
+                    email       TEXT        NULL,
+                    rating      SMALLINT    NULL CHECK (rating IS NULL OR (rating BETWEEN 0 AND 5)),
+                    body        TEXT        NOT NULL,
+                    is_approved BOOLEAN     NOT NULL DEFAULT TRUE,
+                    ip_address  TEXT        NULL,
+                    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                );
+
+                CREATE INDEX IF NOT EXISTS ix_blog_comments_blog_created
+                    ON blog_comments (blog_id, created_at DESC)
+                    WHERE is_approved = TRUE;
+
+                CREATE INDEX IF NOT EXISTS ix_blog_comments_parent
+                    ON blog_comments (parent_id)
+                    WHERE parent_id IS NOT NULL;
+            ";
+
+            try
+            {
+                using var cmd = new NpgsqlCommand(ddl, con);
+                await cmd.ExecuteNonQueryAsync();
+            }
+            catch
+            {
+                // If DDL fails (e.g. permissions), reset the flag so a future request can retry.
+                System.Threading.Interlocked.Exchange(ref _blogCommentsSchemaReady, 0);
+                throw;
+            }
+        }
+
         public async Task<object> AddBlogComment(string blogId, AddBlogCommentDto model, string userEmail, string ipAddress)
         {
             try
@@ -30,6 +84,7 @@ namespace elemechWisetrack.DataBaseLayer
 
                 using var con = new NpgsqlConnection(DbConnection);
                 await con.OpenAsync();
+                await EnsureBlogCommentsSchemaAsync(con);
 
                 // Make sure the blog actually exists before inserting, otherwise the FK
                 // would 500 instead of giving the UI a clean 400.
@@ -122,6 +177,7 @@ namespace elemechWisetrack.DataBaseLayer
 
                 using var con = new NpgsqlConnection(DbConnection);
                 await con.OpenAsync();
+                await EnsureBlogCommentsSchemaAsync(con);
 
                 const string query = @"
                     SELECT id, blog_id, parent_id, user_id, name, email, body, rating, is_approved, created_at
@@ -175,6 +231,7 @@ namespace elemechWisetrack.DataBaseLayer
 
                 using var con = new NpgsqlConnection(DbConnection);
                 await con.OpenAsync();
+                await EnsureBlogCommentsSchemaAsync(con);
 
                 // Only the authenticated commenter (via user_id) can delete their own
                 // comment. Admin deletion is handled by a future admin controller —
