@@ -51,7 +51,11 @@ namespace elemechWisetrack.Controllers
                 colorIds,
                 sizeIds,
                 categoryIds,
-                search);
+                search,
+                filters.Cursor,
+                filters.Page,
+                filters.PageSize,
+                filters.IncludeTotal);
 
             return Ok(result);
         }

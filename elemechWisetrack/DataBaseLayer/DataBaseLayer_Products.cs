@@ -16,7 +16,11 @@ namespace elemechWisetrack.DataBaseLayer
             IReadOnlyList<Guid>? colorIds,
             IReadOnlyList<Guid>? sizeIds,
             IReadOnlyList<Guid>? categoryIds,
-            string? search);
+            string? search,
+            string? cursor = null,
+            int? page = null,
+            int? pageSize = null,
+            bool includeTotal = false);
         Task<object> GetProductById(Guid id);
         Task<object> GetRelatedProducts(Guid productId, int limit);
         Task<object> GetSoftDeletedProducts();
@@ -170,19 +174,47 @@ namespace elemechWisetrack.DataBaseLayer
         }
 
         public Task<object> GetProducts() =>
-            GetProductsFiltered(null, null, null, null, null);
+            GetProductsFiltered(null, null, null, null, null, null, null, null, false);
 
         /// <summary>
         /// Filters: multi-select uses OR inside each dimension, AND across dimensions.
         /// Categories: picking a node matches products in that node or any descendant (n-level tree).
         /// Search: ILIKE across product fields and related labels.
+        ///
+        /// Pagination:
+        /// - Preferred: pass <paramref name="cursor"/> returned as <c>nextCursor</c> on the
+        ///   previous page. This is keyset pagination on (createddate DESC, id DESC) and
+        ///   stays fast even at 300k+ rows — unlike OFFSET which gets slower with each page.
+        /// - Fallback: pass <paramref name="page"/> (1-based) for legacy offset pagination.
+        /// - <paramref name="pageSize"/> is clamped to [1, 100]; default 50.
+        /// - <paramref name="includeTotal"/> adds a COUNT(*) query. Off by default because
+        ///   COUNT over the whole catalog is expensive; turn it on only when the UI needs
+        ///   an exact total (e.g. admin tables). The storefront should rely on
+        ///   <c>hasMore</c>/<c>nextCursor</c> instead.
+        ///
+        /// Response shape:
+        /// {
+        ///   success: true,
+        ///   data: {
+        ///     data: [...products...],
+        ///     pageSize: 50,
+        ///     page: 1,                 // echoed back for offset mode
+        ///     hasMore: true,
+        ///     nextCursor: "base64...", // null on the last page
+        ///     total: 312345            // only when includeTotal=true
+        ///   }
+        /// }
         /// </summary>
         public async Task<object> GetProductsFiltered(
             IReadOnlyList<Guid>? brandIds,
             IReadOnlyList<Guid>? colorIds,
             IReadOnlyList<Guid>? sizeIds,
             IReadOnlyList<Guid>? categoryIds,
-            string? search)
+            string? search,
+            string? cursor = null,
+            int? page = null,
+            int? pageSize = null,
+            bool includeTotal = false)
         {
             var brands = DistinctGuids(brandIds);
             var colors = DistinctGuids(colorIds);
@@ -190,35 +222,27 @@ namespace elemechWisetrack.DataBaseLayer
             var cats = DistinctGuids(categoryIds);
             string? term = string.IsNullOrWhiteSpace(search) ? null : search.Trim();
 
-            var sql = new StringBuilder(@"
-            SELECT p.id, p.name, p.slug, p.shortdescription, p.description, p.categoryid, p.subcategoryid, p.brandid,
-                   p.colorid, p.sizeid, p.price, p.discountprice, p.costprice, p.taxpercentage, p.sku, p.stockquantity,
-                   p.minstockquantity, p.trackinventory, p.mainimage, p.galleryimages, p.weight, p.length, p.width, p.height,
-                   p.metatitle, p.metadescription, p.metakeywords, p.isactive, p.isfeatured, p.isdeleted, p.createdby, p.createddate,
-                   COALESCE(NULLIF(TRIM(COALESCE(u.""FirstName"", '') || ' ' || COALESCE(u.""LastName"", '')), ''), u.""UserName"", u.""Email"", '') AS createdbyname,
-                   b.name AS brandname, cat.name AS categoryname,
-                   subcat.name AS subcategoryname,
-                   c.name AS colorname, c.hexcode AS colorhexcode,
-                   s.name AS sizename
-            FROM products p
-            LEFT JOIN ""AspNetUsers"" u ON u.""Id"" = p.createdby::text
-            LEFT JOIN brands b ON b.id = p.brandid
-            LEFT JOIN categories cat ON cat.id = p.categoryid
-            LEFT JOIN categories subcat ON subcat.id = p.subcategoryid
-            LEFT JOIN colors c ON c.id = p.colorid
-            LEFT JOIN sizes s ON s.id = p.sizeid
-            WHERE p.isdeleted = false ");
+            // Clamp pageSize to protect the database from pathological client payloads.
+            int limit = Math.Clamp(pageSize ?? 50, 1, 100);
+
+            // Decide pagination mode. Cursor takes precedence when present & parseable.
+            ProductCursor? cursorToken = TryDecodeCursor(cursor);
+            bool useCursor = cursorToken != null;
+            int effectivePage = Math.Max(1, page ?? 1);
+
+            // ----- Build WHERE clauses shared by list/count queries -----
+            var where = new StringBuilder(" WHERE p.isdeleted = false ");
 
             if (brands.Length > 0)
-                sql.Append(" AND p.brandid = ANY(@brand_ids) ");
+                where.Append(" AND p.brandid = ANY(@brand_ids) ");
             if (colors.Length > 0)
-                sql.Append(" AND p.colorid = ANY(@color_ids) ");
+                where.Append(" AND p.colorid = ANY(@color_ids) ");
             if (sizes.Length > 0)
-                sql.Append(" AND p.sizeid = ANY(@size_ids) ");
+                where.Append(" AND p.sizeid = ANY(@size_ids) ");
 
             if (cats.Length > 0)
             {
-                sql.Append(@"
+                where.Append(@"
             AND EXISTS (
               WITH RECURSIVE descendants AS (
                 SELECT id FROM categories WHERE id = ANY(@category_seed)
@@ -232,7 +256,7 @@ namespace elemechWisetrack.DataBaseLayer
 
             if (term != null)
             {
-                sql.Append(@"
+                where.Append(@"
             AND (
               p.name ILIKE @search_pat ESCAPE '~'
               OR COALESCE(p.sku, '') ILIKE @search_pat ESCAPE '~'
@@ -248,30 +272,207 @@ namespace elemechWisetrack.DataBaseLayer
             ) ");
             }
 
-            sql.Append(" ORDER BY p.createddate DESC ");
+            // Keyset predicate: strictly "after" the last row of the previous page.
+            // (createddate, id) < (@cursor_date, @cursor_id) — tuple comparison matches
+            // the ORDER BY exactly, so the index on (createddate DESC, id DESC) does
+            // a clean range scan with no OFFSET cost.
+            if (useCursor)
+            {
+                where.Append(" AND (p.createddate, p.id) < (@cursor_date, @cursor_id) ");
+            }
+
+            const string selectList = @"
+            SELECT p.id, p.name, p.slug, p.shortdescription, p.description, p.categoryid, p.subcategoryid, p.brandid,
+                   p.colorid, p.sizeid, p.price, p.discountprice, p.costprice, p.taxpercentage, p.sku, p.stockquantity,
+                   p.minstockquantity, p.trackinventory, p.mainimage, p.galleryimages, p.weight, p.length, p.width, p.height,
+                   p.metatitle, p.metadescription, p.metakeywords, p.isactive, p.isfeatured, p.isdeleted, p.createdby, p.createddate,
+                   COALESCE(NULLIF(TRIM(COALESCE(u.""FirstName"", '') || ' ' || COALESCE(u.""LastName"", '')), ''), u.""UserName"", u.""Email"", '') AS createdbyname,
+                   b.name AS brandname, cat.name AS categoryname,
+                   subcat.name AS subcategoryname,
+                   c.name AS colorname, c.hexcode AS colorhexcode,
+                   s.name AS sizename
+            FROM products p
+            LEFT JOIN ""AspNetUsers"" u ON u.""Id"" = p.createdby::text
+            LEFT JOIN brands b ON b.id = p.brandid
+            LEFT JOIN categories cat ON cat.id = p.categoryid
+            LEFT JOIN categories subcat ON subcat.id = p.subcategoryid
+            LEFT JOIN colors c ON c.id = p.colorid
+            LEFT JOIN sizes s ON s.id = p.sizeid ";
+
+            var listSql = new StringBuilder();
+            listSql.Append(selectList);
+            listSql.Append(where);
+            // Tie-break on id so pagination is deterministic when two rows share createddate.
+            listSql.Append(" ORDER BY p.createddate DESC, p.id DESC ");
+
+            // Fetch (limit + 1) so we can tell if another page exists without a COUNT.
+            listSql.Append(" LIMIT @row_limit ");
+
+            // Offset fallback only applies when no cursor was supplied.
+            int offset = 0;
+            if (!useCursor && page.HasValue)
+            {
+                offset = (effectivePage - 1) * limit;
+                listSql.Append(" OFFSET @row_offset ");
+            }
 
             using var conn = new NpgsqlConnection(DbConnection);
             await conn.OpenAsync();
 
-            using var cmd = new NpgsqlCommand(sql.ToString(), conn);
-            if (brands.Length > 0)
-                cmd.Parameters.AddWithValue("@brand_ids", brands);
-            if (colors.Length > 0)
-                cmd.Parameters.AddWithValue("@color_ids", colors);
-            if (sizes.Length > 0)
-                cmd.Parameters.AddWithValue("@size_ids", sizes);
-            if (cats.Length > 0)
-                cmd.Parameters.AddWithValue("@category_seed", cats);
-            if (term != null)
-                cmd.Parameters.AddWithValue("@search_pat", BuildPgLikePattern(term));
-
-            using var reader = await cmd.ExecuteReaderAsync();
-
             var products = new List<object>();
-            while (await reader.ReadAsync())
-                products.Add(MapProductListRow(reader));
+            string? nextCursor = null;
+            bool hasMore = false;
 
-            return new { success = true, data = products };
+            using (var cmd = new NpgsqlCommand(listSql.ToString(), conn))
+            {
+                if (brands.Length > 0)
+                    cmd.Parameters.AddWithValue("@brand_ids", brands);
+                if (colors.Length > 0)
+                    cmd.Parameters.AddWithValue("@color_ids", colors);
+                if (sizes.Length > 0)
+                    cmd.Parameters.AddWithValue("@size_ids", sizes);
+                if (cats.Length > 0)
+                    cmd.Parameters.AddWithValue("@category_seed", cats);
+                if (term != null)
+                    cmd.Parameters.AddWithValue("@search_pat", BuildPgLikePattern(term));
+                if (useCursor)
+                {
+                    cmd.Parameters.AddWithValue("@cursor_date", cursorToken!.CreatedDate);
+                    cmd.Parameters.AddWithValue("@cursor_id", cursorToken.Id);
+                }
+                cmd.Parameters.AddWithValue("@row_limit", limit + 1);
+                if (!useCursor && page.HasValue)
+                    cmd.Parameters.AddWithValue("@row_offset", offset);
+
+                using var reader = await cmd.ExecuteReaderAsync();
+
+                // We asked for (limit + 1); the extra row is the peek-ahead probe.
+                // Keep only `limit` rows in the response and use the last kept row
+                // to mint the next cursor.
+                DateTime lastDate = default;
+                Guid lastId = default;
+                int kept = 0;
+                while (await reader.ReadAsync())
+                {
+                    if (kept < limit)
+                    {
+                        products.Add(MapProductListRow(reader));
+                        lastDate = reader.GetFieldValue<DateTime>(reader.GetOrdinal("createddate"));
+                        lastId = reader.GetFieldValue<Guid>(reader.GetOrdinal("id"));
+                        kept++;
+                    }
+                    else
+                    {
+                        hasMore = true;
+                        break;
+                    }
+                }
+
+                if (hasMore && kept > 0)
+                {
+                    nextCursor = EncodeCursor(new ProductCursor(lastDate, lastId));
+                }
+            }
+
+            // Optional COUNT — skipped unless the caller asks, because on 300k+ rows with
+            // ILIKE searches and a recursive category CTE a COUNT can easily cost seconds.
+            long? total = null;
+            if (includeTotal)
+            {
+                var countSql = new StringBuilder(@"
+            SELECT COUNT(*)
+            FROM products p
+            LEFT JOIN brands b ON b.id = p.brandid
+            LEFT JOIN categories cat ON cat.id = p.categoryid
+            LEFT JOIN categories subcat ON subcat.id = p.subcategoryid
+            LEFT JOIN colors c ON c.id = p.colorid
+            LEFT JOIN sizes s ON s.id = p.sizeid ");
+                // Reuse the same WHERE but strip the cursor-only keyset clause; totals
+                // must count the entire filtered set, not just after the cursor.
+                countSql.Append(StripCursorPredicate(where.ToString()));
+
+                using var countCmd = new NpgsqlCommand(countSql.ToString(), conn);
+                if (brands.Length > 0)
+                    countCmd.Parameters.AddWithValue("@brand_ids", brands);
+                if (colors.Length > 0)
+                    countCmd.Parameters.AddWithValue("@color_ids", colors);
+                if (sizes.Length > 0)
+                    countCmd.Parameters.AddWithValue("@size_ids", sizes);
+                if (cats.Length > 0)
+                    countCmd.Parameters.AddWithValue("@category_seed", cats);
+                if (term != null)
+                    countCmd.Parameters.AddWithValue("@search_pat", BuildPgLikePattern(term));
+
+                var scalar = await countCmd.ExecuteScalarAsync();
+                total = scalar == null || scalar == DBNull.Value ? 0 : Convert.ToInt64(scalar);
+            }
+
+            return new
+            {
+                success = true,
+                data = new
+                {
+                    data = products,
+                    pageSize = limit,
+                    page = useCursor ? (int?)null : effectivePage,
+                    hasMore,
+                    nextCursor,
+                    total,
+                }
+            };
+        }
+
+        /// <summary>
+        /// Opaque keyset cursor. Encodes "createddate|id" as URL-safe base64 so the
+        /// client can treat it as a black box and pass it straight back to the server.
+        /// </summary>
+        private sealed record ProductCursor(DateTime CreatedDate, Guid Id);
+
+        private static string EncodeCursor(ProductCursor token)
+        {
+            // "O" gives a round-trippable ISO-8601 timestamp that keeps millisecond precision.
+            string raw = token.CreatedDate.ToString("O") + "|" + token.Id.ToString("N");
+            return Convert.ToBase64String(Encoding.UTF8.GetBytes(raw))
+                .Replace('+', '-').Replace('/', '_').TrimEnd('=');
+        }
+
+        private static ProductCursor? TryDecodeCursor(string? cursor)
+        {
+            if (string.IsNullOrWhiteSpace(cursor)) return null;
+            try
+            {
+                string s = cursor.Replace('-', '+').Replace('_', '/');
+                switch (s.Length % 4)
+                {
+                    case 2: s += "=="; break;
+                    case 3: s += "="; break;
+                }
+                string raw = Encoding.UTF8.GetString(Convert.FromBase64String(s));
+                int sep = raw.IndexOf('|');
+                if (sep <= 0) return null;
+                if (!DateTime.TryParse(raw[..sep], null,
+                        System.Globalization.DateTimeStyles.RoundtripKind, out var ts))
+                    return null;
+                if (!Guid.TryParse(raw[(sep + 1)..], out var id)) return null;
+                return new ProductCursor(ts, id);
+            }
+            catch
+            {
+                // Malformed cursor → behave like no cursor was supplied.
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Returns a copy of the shared WHERE clause with the cursor-only predicate
+        /// removed, so the COUNT query counts the full filtered set rather than just
+        /// rows after the cursor.
+        /// </summary>
+        private static string StripCursorPredicate(string where)
+        {
+            const string marker = " AND (p.createddate, p.id) < (@cursor_date, @cursor_id) ";
+            int idx = where.IndexOf(marker, StringComparison.Ordinal);
+            return idx < 0 ? where : where.Remove(idx, marker.Length);
         }
 
         /// <summary>

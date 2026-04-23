@@ -15,7 +15,11 @@ namespace elemechWisetrack.BusinessLayer
             IReadOnlyList<Guid>? colorIds,
             IReadOnlyList<Guid>? sizeIds,
             IReadOnlyList<Guid>? categoryIds,
-            string? search);
+            string? search,
+            string? cursor = null,
+            int? page = null,
+            int? pageSize = null,
+            bool includeTotal = false);
         Task<object> GetProductById(Guid id);
         Task<object> GetRelatedProducts(Guid productId, int limit);
         Task<object> GetSoftDeletedProducts();
@@ -49,14 +53,22 @@ namespace elemechWisetrack.BusinessLayer
             IReadOnlyList<Guid>? colorIds,
             IReadOnlyList<Guid>? sizeIds,
             IReadOnlyList<Guid>? categoryIds,
-            string? search)
+            string? search,
+            string? cursor = null,
+            int? page = null,
+            int? pageSize = null,
+            bool includeTotal = false)
         {
             return await _dataBaseLayer.GetProductsFiltered(
                 brandIds,
                 colorIds,
                 sizeIds,
                 categoryIds,
-                search);
+                search,
+                cursor,
+                page,
+                pageSize,
+                includeTotal);
         }
 
         public async Task<object> GetProductById(Guid id)
