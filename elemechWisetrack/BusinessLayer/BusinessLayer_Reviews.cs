@@ -9,6 +9,8 @@ namespace elemechWisetrack.BusinessLayer
         Task<object> GetReviewsByProduct(string productId);
         Task<object> UpdateReview(string reviewId, string email, ReviewModel request);
         Task<object> DeleteReview(string reviewId, string email);
+        Task<object> GetAllReviews();
+        Task<object> AdminDeleteReview(string reviewId);
     }
 
     public partial interface IBusinessLayer : IBusinessLayer_Reviews { }
@@ -33,6 +35,16 @@ namespace elemechWisetrack.BusinessLayer
         public async Task<object> DeleteReview(string reviewId, string email)
         {
             return await _dataBaseLayer.DeleteReview(reviewId, email);
+        }
+
+        public async Task<object> GetAllReviews()
+        {
+            return await _dataBaseLayer.GetAllReviews();
+        }
+
+        public async Task<object> AdminDeleteReview(string reviewId)
+        {
+            return await _dataBaseLayer.AdminDeleteReview(reviewId);
         }
     }
 }

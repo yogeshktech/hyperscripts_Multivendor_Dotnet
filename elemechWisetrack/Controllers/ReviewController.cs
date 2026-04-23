@@ -57,4 +57,21 @@ public class ReviewController : ControllerBase
 
         return Ok(result);
     }
+
+    // ✅ ADMIN: LIST ALL REVIEWS (used by the admin Rating Management page)
+    [HttpGet("all")]
+    public async Task<IActionResult> GetAllReviews()
+    {
+        var result = await _businessLayer.GetAllReviews();
+        return Ok(result);
+    }
+
+    // ✅ ADMIN: DELETE ANY REVIEW (no owner check)
+    // Kept under a distinct route so the existing owner-only delete stays intact.
+    [HttpDelete("admin/delete/{reviewId}")]
+    public async Task<IActionResult> AdminDeleteReview(string reviewId)
+    {
+        var result = await _businessLayer.AdminDeleteReview(reviewId);
+        return Ok(result);
+    }
 }
