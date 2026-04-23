@@ -13,6 +13,10 @@ namespace elemechWisetrack.BusinessLayer
         Task<object> GetContactById(Guid id);
         Task<object> UpdateStatus(Guid id, string status);
         Task<object> DeleteContact(Guid id);
+
+        Task<object> GetUserProfile(string email);
+        Task<object> UpdateUserProfile(string email, UpdateUserProfileDto model);
+        Task<object> UpdateUserProfileImage(string email, string imagePath);
     }
 
     public partial interface IBusinessLayer : iBusinessLayer_User { }
@@ -53,6 +57,21 @@ namespace elemechWisetrack.BusinessLayer
         public async Task<object> DeleteContact(Guid id)
         {
           return  await _dataBaseLayer.DeleteContact(id);
+        }
+
+        public async Task<object> GetUserProfile(string email)
+        {
+            return await _dataBaseLayer.GetUserProfile(email);
+        }
+
+        public async Task<object> UpdateUserProfile(string email, UpdateUserProfileDto model)
+        {
+            return await _dataBaseLayer.UpdateUserProfile(email, model);
+        }
+
+        public async Task<object> UpdateUserProfileImage(string email, string imagePath)
+        {
+            return await _dataBaseLayer.UpdateUserProfileImage(email, imagePath);
         }
     }
 }

@@ -1,6 +1,8 @@
-﻿using elemechWisetrack.BusinessLayer;
+﻿using CareerCracker.S3Services;
+using elemechWisetrack.BusinessLayer;
 using elemechWisetrack.Models;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using System.Security.Claims;
 
@@ -99,6 +101,61 @@ namespace elemechWisetrack.Controllers
         {
             var result = await _businessLayer.DeleteContact(id);
             return Ok(result);
+        }
+
+        // =====================================================================
+        // PROFILE: fetch, update text fields, upload avatar
+        // ---------------------------------------------------------------------
+        // All three endpoints require [Authorize] (class-level attribute) and
+        // resolve the current user from the email claim — the frontend never
+        // sends the user id, which avoids spoofing risks.
+        // =====================================================================
+
+        [HttpGet("profile")]
+        public async Task<IActionResult> GetProfile()
+        {
+            var email = User.FindFirst(ClaimTypes.Email)?.Value;
+            return Ok(await _businessLayer.GetUserProfile(email));
+        }
+
+        [HttpPut("profile")]
+        public async Task<IActionResult> UpdateProfile([FromBody] UpdateUserProfileDto model)
+        {
+            var email = User.FindFirst(ClaimTypes.Email)?.Value;
+            return Ok(await _businessLayer.UpdateUserProfile(email, model));
+        }
+
+        [HttpPost("profile/image")]
+        [RequestSizeLimit(5 * 1024 * 1024)] // 5 MB cap — matches UI "Maximum 4 MB" copy with a small buffer.
+        public async Task<IActionResult> UploadProfileImage([FromForm] UploadProfileImageDto model)
+        {
+            var email = User.FindFirst(ClaimTypes.Email)?.Value;
+
+            if (model?.Image == null || model.Image.Length == 0)
+            {
+                return BadRequest(new { success = false, message = "No image uploaded" });
+            }
+
+            // Basic MIME guard so callers can't push a random file through the avatar
+            // route; matches the allow-list shown on the dashboard form.
+            var contentType = (model.Image.ContentType ?? "").ToLowerInvariant();
+            var allowed = new[] { "image/jpeg", "image/jpg", "image/png", "image/gif" };
+            if (Array.IndexOf(allowed, contentType) < 0)
+            {
+                return BadRequest(new { success = false, message = "Unsupported file type" });
+            }
+
+            string uploaded;
+            try
+            {
+                uploaded = await S3StorageHelper.UploadFileAsync(model.Image, "uploads/users");
+            }
+            catch (Exception ex)
+            {
+                return Ok(new { success = false, message = "Image upload failed: " + ex.Message });
+            }
+
+            return Ok(await _businessLayer.UpdateUserProfileImage(email, uploaded));
         }
     }
 }

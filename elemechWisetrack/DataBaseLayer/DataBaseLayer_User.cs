@@ -13,6 +13,10 @@ namespace elemechWisetrack.DataBaseLayer
         Task<object> GetContactById(Guid id);
         Task<object> UpdateStatus(Guid id, string status);
         Task<object> DeleteContact(Guid id);
+
+        Task<object> GetUserProfile(string email);
+        Task<object> UpdateUserProfile(string email, UpdateUserProfileDto model);
+        Task<object> UpdateUserProfileImage(string email, string imagePath);
     }
 
     public partial interface IDataBaseLayer : IDataBaseLayer_User { }
@@ -391,6 +395,170 @@ AND (
                 };
             }
         }
+
+        // =====================================================================
+        // USER PROFILE (read + update)
+        // ---------------------------------------------------------------------
+        // AspNetUsers already stores FirstName/LastName/PhoneNumber. We extend it
+        // with two optional columns (DateOfBirth, ProfileImage) via an idempotent
+        // ALTER TABLE that runs once per process — same pattern used for the
+        // blog_comments bootstrap — so fresh deploys don't need a manual script.
+        // =====================================================================
+        private static int _userProfileSchemaReady = 0;
+
+        private async Task EnsureUserProfileColumnsAsync(NpgsqlConnection con)
+        {
+            if (System.Threading.Interlocked.CompareExchange(ref _userProfileSchemaReady, 1, 0) != 0)
+                return;
+
+            const string ddl = @"
+                ALTER TABLE ""AspNetUsers""
+                    ADD COLUMN IF NOT EXISTS ""DateOfBirth"" TIMESTAMPTZ NULL;
+                ALTER TABLE ""AspNetUsers""
+                    ADD COLUMN IF NOT EXISTS ""ProfileImage"" TEXT NULL;
+            ";
+
+            try
+            {
+                await using var cmd = new NpgsqlCommand(ddl, con);
+                await cmd.ExecuteNonQueryAsync();
+            }
+            catch
+            {
+                System.Threading.Interlocked.Exchange(ref _userProfileSchemaReady, 0);
+                throw;
+            }
+        }
+
+        public async Task<object> GetUserProfile(string email)
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(email))
+                    return new ApiResponse { Success = false, Message = "Email claim missing" };
+
+                await using var conn = new NpgsqlConnection(DbConnection);
+                await conn.OpenAsync();
+                await EnsureUserProfileColumnsAsync(conn);
+
+                const string query = @"
+                    SELECT ""Id"", ""Email"", ""FirstName"", ""LastName"",
+                           ""PhoneNumber"", ""DateOfBirth"", ""ProfileImage""
+                    FROM ""AspNetUsers""
+                    WHERE LOWER(""Email"") = LOWER(@Email)
+                    LIMIT 1;";
+
+                await using var cmd = new NpgsqlCommand(query, conn);
+                cmd.Parameters.AddWithValue("@Email", email);
+
+                await using var reader = await cmd.ExecuteReaderAsync();
+                if (!await reader.ReadAsync())
+                {
+                    return new ApiResponse { Success = false, Message = "User not found" };
+                }
+
+                return new ApiResponse
+                {
+                    Success = true,
+                    Data = new
+                    {
+                        id           = reader.IsDBNull(0) ? null : reader.GetString(0),
+                        email        = reader.IsDBNull(1) ? null : reader.GetString(1),
+                        firstName    = reader.IsDBNull(2) ? null : reader.GetString(2),
+                        lastName     = reader.IsDBNull(3) ? null : reader.GetString(3),
+                        phone        = reader.IsDBNull(4) ? null : reader.GetString(4),
+                        dateOfBirth  = reader.IsDBNull(5) ? (DateTime?)null : reader.GetDateTime(5),
+                        profileImage = reader.IsDBNull(6) ? null : reader.GetString(6)
+                    }
+                };
+            }
+            catch (Exception ex)
+            {
+                return new ApiResponse { Success = false, Message = ex.Message };
+            }
+        }
+
+        public async Task<object> UpdateUserProfile(string email, UpdateUserProfileDto model)
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(email))
+                    return new ApiResponse { Success = false, Message = "Email claim missing" };
+
+                if (model == null)
+                    return new ApiResponse { Success = false, Message = "Missing payload" };
+
+                await using var conn = new NpgsqlConnection(DbConnection);
+                await conn.OpenAsync();
+                await EnsureUserProfileColumnsAsync(conn);
+
+                // COALESCE on each field keeps the current value when the caller sends
+                // null — that way the frontend can do partial updates without having
+                // to resend every field it didn't touch.
+                const string update = @"
+                    UPDATE ""AspNetUsers"" SET
+                        ""FirstName""   = COALESCE(@FirstName, ""FirstName""),
+                        ""LastName""    = COALESCE(@LastName,  ""LastName""),
+                        ""PhoneNumber"" = COALESCE(@Phone,     ""PhoneNumber""),
+                        ""DateOfBirth"" = COALESCE(@Dob,       ""DateOfBirth"")
+                    WHERE LOWER(""Email"") = LOWER(@Email);";
+
+                await using var cmd = new NpgsqlCommand(update, conn);
+                cmd.Parameters.AddWithValue("@Email", email);
+                cmd.Parameters.AddWithValue("@FirstName", (object?)NullIfEmpty(model.FirstName) ?? DBNull.Value);
+                cmd.Parameters.AddWithValue("@LastName",  (object?)NullIfEmpty(model.LastName)  ?? DBNull.Value);
+                cmd.Parameters.AddWithValue("@Phone",     (object?)NullIfEmpty(model.Phone)     ?? DBNull.Value);
+                cmd.Parameters.AddWithValue("@Dob",       (object?)model.DateOfBirth ?? DBNull.Value);
+
+                var rows = await cmd.ExecuteNonQueryAsync();
+                if (rows == 0)
+                {
+                    return new ApiResponse { Success = false, Message = "User not found" };
+                }
+
+                // Return the fresh profile so the UI can refresh immediately.
+                return await GetUserProfile(email);
+            }
+            catch (Exception ex)
+            {
+                return new ApiResponse { Success = false, Message = ex.Message };
+            }
+        }
+
+        public async Task<object> UpdateUserProfileImage(string email, string imagePath)
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(email))
+                    return new ApiResponse { Success = false, Message = "Email claim missing" };
+
+                await using var conn = new NpgsqlConnection(DbConnection);
+                await conn.OpenAsync();
+                await EnsureUserProfileColumnsAsync(conn);
+
+                const string update = @"
+                    UPDATE ""AspNetUsers"" SET ""ProfileImage"" = @Img
+                    WHERE LOWER(""Email"") = LOWER(@Email);";
+
+                await using var cmd = new NpgsqlCommand(update, conn);
+                cmd.Parameters.AddWithValue("@Email", email);
+                cmd.Parameters.AddWithValue("@Img", (object?)imagePath ?? DBNull.Value);
+
+                var rows = await cmd.ExecuteNonQueryAsync();
+                return new ApiResponse
+                {
+                    Success = rows > 0,
+                    Message = rows > 0 ? "Profile image updated" : "User not found",
+                    Data = new { profileImage = imagePath }
+                };
+            }
+            catch (Exception ex)
+            {
+                return new ApiResponse { Success = false, Message = ex.Message };
+            }
+        }
+
+        private static string NullIfEmpty(string s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
     }
 
 
