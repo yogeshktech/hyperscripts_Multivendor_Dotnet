@@ -83,6 +83,10 @@ namespace elemechWisetrack.DataBaseLayer
                 using var con = new NpgsqlConnection(DbConnection);
                 await con.OpenAsync();
 
+                // Products keep `colorid` / `sizeid` as direct FKs on the products table, so
+                // we join the `colors` / `sizes` lookup tables directly. Earlier versions of this
+                // query referenced `product_colors` / `product_sizes` junction tables that do not
+                // exist in this schema, which caused the whole endpoint to fail with 42P01.
                 var query = @"
 SELECT 
     w.id,
@@ -91,35 +95,22 @@ SELECT
     p.price,
     p.discountprice,
     p.mainimage,
-    c.name AS category_name,
-    b.name AS brand_name,
-
-    (
-        SELECT STRING_AGG(DISTINCT col.name, ', ')
-        FROM product_colors pc
-        JOIN colors col ON pc.colorid = col.id
-        WHERE pc.productid = p.id
-    ) AS colors,
-
-    (
-        SELECT STRING_AGG(DISTINCT sz.name, ', ')
-        FROM product_sizes ps
-        JOIN sizes sz ON ps.size_id = sz.id
-        WHERE ps.product_id = p.id
-    ) AS sizes
-
+    c.name  AS category_name,
+    b.name  AS brand_name,
+    col.name AS color_name,
+    sz.name AS size_name
 FROM wishlist w
-JOIN products p ON w.product_id = p.id
+JOIN products p        ON w.product_id = p.id
 LEFT JOIN categories c ON p.categoryid = c.id
-LEFT JOIN brands b ON p.brandid = b.id
-
+LEFT JOIN brands b     ON p.brandid    = b.id
+LEFT JOIN colors col   ON p.colorid    = col.id
+LEFT JOIN sizes sz     ON p.sizeid     = sz.id
 WHERE 
 (
     (w.email = @Email AND @Email IS NOT NULL)
     OR
     (w.ip_address = @IpAddress AND @Email IS NULL)
 )
-
 ORDER BY w.created_at DESC
 ";
 
@@ -137,14 +128,14 @@ ORDER BY w.created_at DESC
                     {
                         Id = reader.GetGuid(0),
                         ProductId = reader.GetGuid(1),
-                        Name = reader.GetString(2),
-                        Price = reader.GetDecimal(3),
-                        Discountprice = reader.GetDecimal(4),
+                        Name = reader.IsDBNull(2) ? "" : reader.GetString(2),
+                        Price = reader.IsDBNull(3) ? 0m : reader.GetDecimal(3),
+                        Discountprice = reader.IsDBNull(4) ? 0m : reader.GetDecimal(4),
                         Image = reader.IsDBNull(5) ? null : reader.GetString(5),
                         CategoryName = reader.IsDBNull(6) ? null : reader.GetString(6),
                         BrandName = reader.IsDBNull(7) ? null : reader.GetString(7),
-                        Colors = reader.IsDBNull(8) ? "" : reader.GetString(8),
-                        Sizes = reader.IsDBNull(9) ? "" : reader.GetString(9)
+                        ColorName = reader.IsDBNull(8) ? null : reader.GetString(8),
+                        SizeName = reader.IsDBNull(9) ? null : reader.GetString(9)
                     });
                 }
 
