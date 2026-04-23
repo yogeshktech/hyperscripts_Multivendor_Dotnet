@@ -28,6 +28,7 @@ namespace elemechWisetrack.DataBaseLayer
         Task<object> SoftDeleteProduct(Guid id);
         Task<object> DeleteProduct(Guid id);
         Task<byte[]> ExportProductsExcel();
+        Task<object> BulkUpdateProducts(BulkUpdateProductsModel request);
     }
 
     public partial interface IDataBaseLayer : IDataBaseLayer_Products { }
@@ -842,6 +843,94 @@ WHERE id = @Id";
 
             sheet.Cells[sheet.Dimension.Address].AutoFitColumns();
             return package.GetAsByteArray();
+        }
+
+        /// <summary>
+        /// Updates one or more fields on a batch of products in a single round trip.
+        /// Null-valued fields in <see cref="BulkUpdateProductsModel"/> are skipped so the
+        /// admin UI can push only the values it actually wants to change.
+        /// </summary>
+        public async Task<object> BulkUpdateProducts(BulkUpdateProductsModel request)
+        {
+            if (request == null || request.ProductIds == null || request.ProductIds.Count == 0)
+                return new { success = false, message = "No products selected." };
+
+            // Parse client-supplied ids defensively so one malformed value doesn't 400
+            // the whole request; we just drop the bad ones.
+            var parsedIds = new List<Guid>(request.ProductIds.Count);
+            foreach (var raw in request.ProductIds)
+            {
+                if (Guid.TryParse(raw, out var g))
+                    parsedIds.Add(g);
+            }
+            if (parsedIds.Count == 0)
+                return new { success = false, message = "No valid product ids supplied." };
+
+            // Build the SET clause list based on which nullable fields the client sent.
+            var setClauses = new List<string>();
+            if (request.Price.HasValue)          setClauses.Add("price = @Price");
+            if (request.DiscountPrice.HasValue)  setClauses.Add("discountprice = @DiscountPrice");
+            if (request.StockQuantity.HasValue)  setClauses.Add("stockquantity = @StockQuantity");
+            if (request.IsActive.HasValue)       setClauses.Add("isactive = @IsActive");
+            if (request.IsFeatured.HasValue)     setClauses.Add("isfeatured = @IsFeatured");
+
+            if (setClauses.Count == 0)
+                return new { success = false, message = "No fields supplied to update." };
+
+            using var conn = new NpgsqlConnection(DbConnection);
+            await conn.OpenAsync();
+
+            // `modifieddate` may not exist on older schemas — if the first run fails
+            // with undefined_column we retry without it.
+            async Task<int> TryRun(bool includeModifiedDate)
+            {
+                var clauses = new List<string>(setClauses);
+                if (includeModifiedDate) clauses.Add("modifieddate = @ModifiedDate");
+
+                var sql = $@"
+                    UPDATE products
+                    SET    {string.Join(", ", clauses)}
+                    WHERE  id = ANY(@Ids)
+                      AND  isdeleted = false
+                    RETURNING id;";
+
+                using var cmd = new NpgsqlCommand(sql, conn);
+                if (request.Price.HasValue)         cmd.Parameters.AddWithValue("@Price", request.Price.Value);
+                if (request.DiscountPrice.HasValue) cmd.Parameters.AddWithValue("@DiscountPrice", request.DiscountPrice.Value);
+                if (request.StockQuantity.HasValue) cmd.Parameters.AddWithValue("@StockQuantity", request.StockQuantity.Value);
+                if (request.IsActive.HasValue)      cmd.Parameters.AddWithValue("@IsActive", request.IsActive.Value);
+                if (request.IsFeatured.HasValue)    cmd.Parameters.AddWithValue("@IsFeatured", request.IsFeatured.Value);
+                if (includeModifiedDate)            cmd.Parameters.AddWithValue("@ModifiedDate", DateTime.UtcNow);
+                cmd.Parameters.AddWithValue("@Ids", parsedIds.ToArray());
+
+                using var reader = await cmd.ExecuteReaderAsync();
+                var updated = 0;
+                while (await reader.ReadAsync()) updated++;
+                return updated;
+            }
+
+            try
+            {
+                var updated = await TryRun(includeModifiedDate: true);
+                return new
+                {
+                    success = true,
+                    message = $"Updated {updated} product(s).",
+                    updated,
+                    requested = parsedIds.Count
+                };
+            }
+            catch (PostgresException ex) when (ex.SqlState == "42703") // undefined_column
+            {
+                var updated = await TryRun(includeModifiedDate: false);
+                return new
+                {
+                    success = true,
+                    message = $"Updated {updated} product(s).",
+                    updated,
+                    requested = parsedIds.Count
+                };
+            }
         }
     }
 }

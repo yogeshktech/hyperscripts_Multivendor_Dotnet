@@ -28,6 +28,7 @@ namespace elemechWisetrack.BusinessLayer
         Task<object> DeleteProduct(Guid id);
         Task<object> UploadProductsExcel(IFormFile file, string userEmail);
         Task<byte[]> ExportProductsExcel();
+        Task<object> BulkUpdateProducts(BulkUpdateProductsModel request);
     }
 
     public partial interface IBusinessLayer : IBusinessLayer_Products
@@ -111,6 +112,11 @@ namespace elemechWisetrack.BusinessLayer
         public async Task<byte[]> ExportProductsExcel()
         {
             return await _dataBaseLayer.ExportProductsExcel();
+        }
+
+        public async Task<object> BulkUpdateProducts(BulkUpdateProductsModel request)
+        {
+            return await _dataBaseLayer.BulkUpdateProducts(request);
         }
 
         private static string CreateProductSlug(string? name)

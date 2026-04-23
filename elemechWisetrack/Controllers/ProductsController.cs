@@ -185,5 +185,20 @@ namespace elemechWisetrack.Controllers
             var result = await _businessLayer.DeleteProduct(id);
             return Ok(result);
         }
+
+        /// <summary>
+        /// Admin bulk-edit. Accepts a set of product ids plus any combination of
+        /// Price / DiscountPrice / StockQuantity / IsActive / IsFeatured and updates
+        /// all of them in a single statement.
+        /// </summary>
+        [HttpPost("bulk-update")]
+        public async Task<IActionResult> BulkUpdate([FromBody] BulkUpdateProductsModel request)
+        {
+            if (request == null)
+                return BadRequest(new { success = false, message = "Request body is required." });
+
+            var result = await _businessLayer.BulkUpdateProducts(request);
+            return Ok(result);
+        }
     }
 }
