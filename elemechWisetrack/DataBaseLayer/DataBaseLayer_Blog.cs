@@ -178,83 +178,104 @@ namespace elemechWisetrack.DataBaseLayer
             {
                 await con.OpenAsync();
 
-                // 🔹 STEP 1: Get User Guid
-                string getUserQuery = @"
-        SELECT ""Id""
-        FROM ""AspNetUsers""
-        WHERE ""Email"" = @Email
-        LIMIT 1;";
-
-                Guid userGuid;
-
-                using (var userCmd = new NpgsqlCommand(getUserQuery, con))
+                if (!Guid.TryParse(id, out var blogGuid))
                 {
-                    if (string.IsNullOrEmpty(userEmail))
-                    {
-                        return new { success = false, message = "User email is missing" };
-                    }
-
-                    userCmd.Parameters.AddWithValue("@Email", userEmail);
-
-                    var result = await userCmd.ExecuteScalarAsync();
-
-                    if (result == null)
-                    {
-                        return new { success = false, message = "User not found" };
-                    }
-
-                    userGuid = Guid.Parse(result.ToString());
+                    return new { success = false, message = "Invalid blog id" };
                 }
 
-                // 🔹 STEP 2: Convert Status → is_active
-                bool isActive = model.Status?.ToLower() == "true";
-
-                // 🔹 STEP 3: Get Existing Image (IMPORTANT 🔥)
-                string getImageQuery = "SELECT image FROM blogs WHERE id = @id";
-                string imagePath = null;
-
-                using (var imgCmd = new NpgsqlCommand(getImageQuery, con))
+                // Confirm the blog exists first and grab the current image path so we can
+                // safely clean it up *after* a successful DB write (and not before, which
+                // would otherwise leave S3 orphaned and the row with a dead URL if the
+                // update failed).
+                string existingImagePath = null;
+                using (var imgCmd = new NpgsqlCommand("SELECT image FROM blogs WHERE id = @id", con))
                 {
-                    imgCmd.Parameters.AddWithValue("@id", Guid.Parse(id));
+                    imgCmd.Parameters.AddWithValue("@id", blogGuid);
                     var existingImage = await imgCmd.ExecuteScalarAsync();
-                    imagePath = existingImage?.ToString();
+                    if (existingImage == null)
+                    {
+                        return new { success = false, message = "Blog not found" };
+                    }
+                    existingImagePath = existingImage == DBNull.Value ? null : existingImage.ToString();
                 }
 
-                // 🔹 STEP 4: Upload New Image (if provided)
-                if (model.Image != null)
+                // Status is posted as the string "true" / "false" from the admin form.
+                bool isActive = string.Equals(model.Status?.Trim(), "true", StringComparison.OrdinalIgnoreCase);
+
+                // Upload the new image BEFORE updating the DB. If the DB update fails we
+                // will clean this one up so we don't leak storage.
+                string newUploadedPath = null;
+                string imageToPersist = existingImagePath;
+
+                if (model.Image != null && model.Image.Length > 0)
                 {
-                    await S3StorageHelper.DeleteStoredMediaAsync(imagePath);
-                    imagePath = await S3StorageHelper.UploadFileAsync(model.Image, "uploads/blogs");
+                    newUploadedPath = await S3StorageHelper.UploadFileAsync(model.Image, "uploads/blogs");
+                    imageToPersist = newUploadedPath;
                 }
 
-                // 🔹 STEP 5: Update Query
+                // The blog update is an admin action; we do NOT gate it on the original
+                // author's user_id. Previously this WHERE clause caused silent failures
+                // whenever a different admin tried to edit an older blog — rows=0 was
+                // returned, the old S3 image was already deleted, and the listing ended
+                // up showing a broken thumbnail. Route auth ([Authorize]) is sufficient.
                 string query = @"
-        UPDATE blogs SET 
-            title = @title,
-            description = @description,
-            content = @content,
-            is_active = @is_active,
-            image = @image,
-            updated_at = NOW()
-        WHERE id = @id AND user_id = @user_id;
-        ";
+                    UPDATE blogs SET
+                        title            = @title,
+                        description      = @description,
+                        content          = @content,
+                        is_active        = @is_active,
+                        image            = @image,
+                        meta_title       = COALESCE(@meta_title, meta_title),
+                        meta_description = COALESCE(@meta_description, meta_description),
+                        tags             = COALESCE(@tags, tags),
+                        updated_at       = NOW()
+                    WHERE id = @id;
+                ";
 
-                using var cmd = new NpgsqlCommand(query, con);
+                int rows;
+                try
+                {
+                    using var cmd = new NpgsqlCommand(query, con);
+                    cmd.Parameters.AddWithValue("@id", blogGuid);
+                    cmd.Parameters.AddWithValue("@title", model.Title ?? "");
+                    cmd.Parameters.AddWithValue("@description", model.Description ?? "");
+                    cmd.Parameters.AddWithValue("@content", model.Content ?? "");
+                    cmd.Parameters.AddWithValue("@is_active", isActive);
+                    cmd.Parameters.AddWithValue("@image", (object?)imageToPersist ?? DBNull.Value);
+                    cmd.Parameters.AddWithValue("@meta_title", (object?)model.MetaTitle ?? DBNull.Value);
+                    cmd.Parameters.AddWithValue("@meta_description", (object?)model.MetaDescription ?? DBNull.Value);
+                    cmd.Parameters.AddWithValue("@tags", (object?)model.Tags?.ToArray() ?? DBNull.Value);
 
-                cmd.Parameters.AddWithValue("@id", Guid.Parse(id));
-                cmd.Parameters.AddWithValue("@user_id", userGuid);
-                cmd.Parameters.AddWithValue("@title", model.Title ?? "");
-                cmd.Parameters.AddWithValue("@description", model.Description ?? "");
-                cmd.Parameters.AddWithValue("@content", model.Content ?? "");
-                cmd.Parameters.AddWithValue("@is_active", isActive);
-                cmd.Parameters.AddWithValue("@image", (object?)imagePath ?? DBNull.Value);
+                    rows = await cmd.ExecuteNonQueryAsync();
+                }
+                catch
+                {
+                    // DB failed after a new upload — remove the orphan so storage stays clean.
+                    if (!string.IsNullOrEmpty(newUploadedPath))
+                    {
+                        try { await S3StorageHelper.DeleteStoredMediaAsync(newUploadedPath); } catch { /* best-effort */ }
+                    }
+                    throw;
+                }
 
-                var rows = await cmd.ExecuteNonQueryAsync();
+                // Success: if a new file replaced the old one, drop the old asset now.
+                if (rows > 0 && !string.IsNullOrEmpty(newUploadedPath) && !string.IsNullOrEmpty(existingImagePath)
+                    && !string.Equals(newUploadedPath, existingImagePath, StringComparison.Ordinal))
+                {
+                    try { await S3StorageHelper.DeleteStoredMediaAsync(existingImagePath); } catch { /* best-effort */ }
+                }
+
+                // Failure: we uploaded but nothing was written — cleanup the upload.
+                if (rows == 0 && !string.IsNullOrEmpty(newUploadedPath))
+                {
+                    try { await S3StorageHelper.DeleteStoredMediaAsync(newUploadedPath); } catch { /* best-effort */ }
+                }
 
                 return new
                 {
                     success = rows > 0,
-                    message = rows > 0 ? "Blog updated successfully" : "No blog updated"
+                    message = rows > 0 ? "Blog updated successfully" : "No blog updated",
+                    image = imageToPersist
                 };
             }
         }
