@@ -350,6 +350,207 @@ namespace elemechWisetrack.Controllers
             }
         }
 
+        // =====================================================================
+        // ACCOUNT: user-facing change-password + change-email
+        // ---------------------------------------------------------------------
+        // These are separate from the vendor flow above so the routes can stay
+        // stable ( /api/account/... ) and we can accept either JSON or form posts
+        // without forcing the frontend to care which.
+        // =====================================================================
+
+        private static string ReadField(Microsoft.AspNetCore.Http.IFormCollection form,
+                                        System.Text.Json.JsonElement? json,
+                                        params string[] names)
+        {
+            foreach (var n in names)
+            {
+                if (form != null && form.ContainsKey(n) && !string.IsNullOrEmpty(form[n]))
+                    return form[n];
+                if (json.HasValue)
+                {
+                    foreach (var prop in json.Value.EnumerateObject())
+                    {
+                        if (string.Equals(prop.Name, n, StringComparison.OrdinalIgnoreCase))
+                            return prop.Value.ValueKind == System.Text.Json.JsonValueKind.String ? prop.Value.GetString() : prop.Value.ToString();
+                    }
+                }
+            }
+            return null;
+        }
+
+        private async Task<(Microsoft.AspNetCore.Http.IFormCollection form, System.Text.Json.JsonElement? json)> ReadRequestAsync()
+        {
+            if (Request.HasFormContentType)
+            {
+                var f = await Request.ReadFormAsync();
+                return (f, null);
+            }
+            using var reader = new StreamReader(Request.Body);
+            var body = await reader.ReadToEndAsync();
+            if (string.IsNullOrWhiteSpace(body)) return (null, null);
+            try
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(body);
+                return (null, doc.RootElement.Clone());
+            }
+            catch
+            {
+                return (null, null);
+            }
+        }
+
+        [HttpPost("account/change-password")]
+        [Authorize]
+        public async Task<IActionResult> ChangeAccountPassword()
+        {
+            try
+            {
+                var email = User.FindFirst(ClaimTypes.Email)?.Value
+                         ?? User.FindFirst("email")?.Value
+                         ?? User.FindFirst("UserEmail")?.Value
+                         ?? User.FindFirst("UserName")?.Value;
+
+                if (string.IsNullOrWhiteSpace(email))
+                    return Unauthorized(new { success = false, message = "Invalid token." });
+
+                var (form, json) = await ReadRequestAsync();
+                var currentPassword = ReadField(form, json, "currentPassword", "oldPassword");
+                var newPassword     = ReadField(form, json, "newPassword");
+                var confirmPassword = ReadField(form, json, "confirmPassword", "confirmNewPassword");
+
+                if (string.IsNullOrWhiteSpace(currentPassword) || string.IsNullOrWhiteSpace(newPassword))
+                {
+                    return BadRequest(new { success = false, message = "Current password and new password are required." });
+                }
+
+                if (!string.IsNullOrEmpty(confirmPassword) && !string.Equals(newPassword, confirmPassword, StringComparison.Ordinal))
+                {
+                    return BadRequest(new { success = false, message = "New password and confirm password do not match." });
+                }
+
+                if (string.Equals(currentPassword, newPassword, StringComparison.Ordinal))
+                {
+                    return BadRequest(new { success = false, message = "New password must differ from the current password." });
+                }
+
+                var user = await _userManager.FindByEmailAsync(email)
+                           ?? await _userManager.FindByNameAsync(email);
+                if (user == null)
+                    return NotFound(new { success = false, message = "Account not found." });
+
+                if (!await _userManager.CheckPasswordAsync(user, currentPassword))
+                    return BadRequest(new { success = false, message = "Current password is incorrect." });
+
+                // Reuse the reset-token flow — `ChangePasswordAsync` has been flaky on
+                // some providers in this codebase, so vendor change-password does the
+                // same and is known to work end to end.
+                var resetToken = await _userManager.GeneratePasswordResetTokenAsync(user);
+                var resetResult = await _userManager.ResetPasswordAsync(user, resetToken, newPassword);
+                if (!resetResult.Succeeded)
+                {
+                    var msg = string.Join("; ", resetResult.Errors.Select(e => e.Description));
+                    return BadRequest(new { success = false, message = string.IsNullOrEmpty(msg) ? "Unable to change password." : msg });
+                }
+
+                return Ok(new { success = true, message = "Password updated successfully." });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error while changing account password");
+                return StatusCode(500, new { success = false, message = "Error while changing password: " + ex.Message });
+            }
+        }
+
+        [HttpPost("account/change-email")]
+        [Authorize]
+        public async Task<IActionResult> ChangeAccountEmail()
+        {
+            try
+            {
+                var currentEmail = User.FindFirst(ClaimTypes.Email)?.Value
+                                ?? User.FindFirst("email")?.Value
+                                ?? User.FindFirst("UserEmail")?.Value
+                                ?? User.FindFirst("UserName")?.Value;
+
+                if (string.IsNullOrWhiteSpace(currentEmail))
+                    return Unauthorized(new { success = false, message = "Invalid token." });
+
+                var (form, json) = await ReadRequestAsync();
+                var newEmail = ReadField(form, json, "newEmail", "email");
+                var currentPassword = ReadField(form, json, "currentPassword", "password");
+
+                if (string.IsNullOrWhiteSpace(newEmail))
+                    return BadRequest(new { success = false, message = "New email is required." });
+
+                // Soft format check — the EmailAddressAttribute used elsewhere is fine,
+                // but doing it inline keeps the error message user-friendly.
+                if (!System.Text.RegularExpressions.Regex.IsMatch(newEmail, @"^[^\s@]+@[^\s@]+\.[^\s@]+$"))
+                    return BadRequest(new { success = false, message = "Please provide a valid email address." });
+
+                if (string.Equals(newEmail, currentEmail, StringComparison.OrdinalIgnoreCase))
+                    return BadRequest(new { success = false, message = "New email is the same as the current email." });
+
+                var user = await _userManager.FindByEmailAsync(currentEmail)
+                           ?? await _userManager.FindByNameAsync(currentEmail);
+                if (user == null)
+                    return NotFound(new { success = false, message = "Account not found." });
+
+                // Require password confirmation — guards against session hijacks changing
+                // the email to hijack the account permanently.
+                if (string.IsNullOrWhiteSpace(currentPassword) ||
+                    !await _userManager.CheckPasswordAsync(user, currentPassword))
+                {
+                    return BadRequest(new { success = false, message = "Current password is required and must be correct." });
+                }
+
+                // Make sure the target email is free. Normalize to lowercase for the check
+                // so "User@x.com" isn't allowed to collide with "user@x.com".
+                var existing = await _userManager.FindByEmailAsync(newEmail)
+                               ?? await _userManager.FindByNameAsync(newEmail);
+                if (existing != null && existing.Id != user.Id)
+                {
+                    return BadRequest(new { success = false, message = "That email is already in use." });
+                }
+
+                // Login uses UserName (which mirrors the email in this project) so both
+                // must be updated, along with their normalized forms.
+                var setEmail = await _userManager.SetEmailAsync(user, newEmail);
+                if (!setEmail.Succeeded)
+                {
+                    var msg = string.Join("; ", setEmail.Errors.Select(e => e.Description));
+                    return BadRequest(new { success = false, message = string.IsNullOrEmpty(msg) ? "Unable to update email." : msg });
+                }
+
+                var setUserName = await _userManager.SetUserNameAsync(user, newEmail);
+                if (!setUserName.Succeeded)
+                {
+                    var msg = string.Join("; ", setUserName.Errors.Select(e => e.Description));
+                    return BadRequest(new { success = false, message = string.IsNullOrEmpty(msg) ? "Unable to update username." : msg });
+                }
+
+                await _userManager.UpdateNormalizedEmailAsync(user);
+                await _userManager.UpdateNormalizedUserNameAsync(user);
+
+                // Refresh the JWT so the client can immediately keep calling other
+                // endpoints using the new email claim without forcing a re-login.
+                var refreshed = await _userManager.FindByEmailAsync(newEmail);
+                var token = await GenerateJSONWebToken(refreshed ?? user);
+
+                return Ok(new
+                {
+                    success = true,
+                    message = "Email updated successfully.",
+                    email = newEmail,
+                    token = token.Item1
+                });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error while changing account email");
+                return StatusCode(500, new { success = false, message = "Error while changing email: " + ex.Message });
+            }
+        }
+
 
 
 }
