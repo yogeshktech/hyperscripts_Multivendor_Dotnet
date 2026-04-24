@@ -12,6 +12,7 @@ namespace elemechWisetrack.DataBaseLayer
         Task<object> AddProduct(string userEmail, ProductInsertModel request, string slug);
         Task<object> GetProducts();
         Task<object> GetHomeFeaturedSections(int sectionLimit = 10);
+        Task<object> GetHomeIsFeaturedSections(int sectionLimit = 10);
         Task<object> GetProductsFiltered(
             IReadOnlyList<Guid>? brandIds,
             IReadOnlyList<Guid>? colorIds,
@@ -216,6 +217,62 @@ namespace elemechWisetrack.DataBaseLayer
               AND p.isfeatured = true
               AND p.isactive = true
               AND LOWER(COALESCE(p.sales_status, '')) = 'active'
+            ORDER BY p.createddate DESC, p.id DESC
+            LIMIT @take";
+
+            using var conn = new NpgsqlConnection(DbConnection);
+            await conn.OpenAsync();
+
+            var rows = new List<object>();
+            using (var cmd = new NpgsqlCommand(sql, conn))
+            {
+                cmd.Parameters.AddWithValue("@take", take);
+                using var reader = await cmd.ExecuteReaderAsync();
+                while (await reader.ReadAsync())
+                    rows.Add(MapProductListRow(reader));
+            }
+
+            var bestSellers = rows.Take(limit).ToList();
+            var featuredArrivals = rows.Skip(limit).Take(limit).ToList();
+
+            return new
+            {
+                success = true,
+                data = new
+                {
+                    bestSellers,
+                    featuredArrivals,
+                    limit,
+                    totalQualified = rows.Count
+                }
+            };
+        }
+
+        public async Task<object> GetHomeIsFeaturedSections(int sectionLimit = 10)
+        {
+            int limit = Math.Clamp(sectionLimit, 1, 50);
+            int take = limit * 2;
+
+            const string sql = @"
+            SELECT p.id, p.name, p.slug, p.shortdescription, p.description, p.categoryid, p.subcategoryid, p.brandid,
+                   p.colorid, p.sizeid, p.price, p.discountprice, p.costprice, p.taxpercentage, p.sku, p.stockquantity,
+                   p.minstockquantity, p.trackinventory, p.mainimage, p.galleryimages, p.weight, p.length, p.width, p.height,
+                   p.metatitle, p.metadescription, p.metakeywords, p.isactive, p.isfeatured, p.isdeleted, p.sales_status, p.createdby, p.createddate,
+                   COALESCE(NULLIF(TRIM(COALESCE(u.""FirstName"", '') || ' ' || COALESCE(u.""LastName"", '')), ''), u.""UserName"", u.""Email"", '') AS createdbyname,
+                   b.name AS brandname, cat.name AS categoryname,
+                   subcat.name AS subcategoryname,
+                   c.name AS colorname, c.hexcode AS colorhexcode,
+                   s.name AS sizename
+            FROM products p
+            LEFT JOIN ""AspNetUsers"" u ON u.""Id"" = p.createdby::text
+            LEFT JOIN brands b ON b.id = p.brandid
+            LEFT JOIN categories cat ON cat.id = p.categoryid
+            LEFT JOIN categories subcat ON subcat.id = p.subcategoryid
+            LEFT JOIN colors c ON c.id = p.colorid
+            LEFT JOIN sizes s ON s.id = p.sizeid
+            WHERE p.isdeleted = false
+              AND p.isfeatured = true
+              AND p.isactive = true
             ORDER BY p.createddate DESC, p.id DESC
             LIMIT @take";
 

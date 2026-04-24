@@ -11,6 +11,7 @@ namespace elemechWisetrack.BusinessLayer
         Task<object> AddProduct(string userEmail, ProductInsertModel request);
         Task<object> GetProducts();
         Task<object> GetHomeFeaturedSections(int sectionLimit = 10);
+        Task<object> GetHomeIsFeaturedSections(int sectionLimit = 10);
         Task<object> GetProductsFiltered(
             IReadOnlyList<Guid>? brandIds,
             IReadOnlyList<Guid>? colorIds,
@@ -53,6 +54,11 @@ namespace elemechWisetrack.BusinessLayer
         public async Task<object> GetHomeFeaturedSections(int sectionLimit = 10)
         {
             return await _dataBaseLayer.GetHomeFeaturedSections(sectionLimit);
+        }
+
+        public async Task<object> GetHomeIsFeaturedSections(int sectionLimit = 10)
+        {
+            return await _dataBaseLayer.GetHomeIsFeaturedSections(sectionLimit);
         }
 
         public async Task<object> GetProductsFiltered(
