@@ -35,10 +35,21 @@ namespace elemechWisetrack.DataBaseLayer
 
     public partial class DataBaseLayer
     {
+        private static Guid? NormalizeOptionalGuid(Guid? value)
+        {
+            if (!value.HasValue || value.Value == Guid.Empty) return null;
+            return value.Value;
+        }
+
         public async Task<object> AddProduct(string userEmail, ProductInsertModel request, string slug)
         {
             using var conn = new NpgsqlConnection(DbConnection);
             await conn.OpenAsync();
+
+            var normalizedSubCategoryId = NormalizeOptionalGuid(request.SubCategoryId);
+            var normalizedBrandId = NormalizeOptionalGuid(request.BrandId);
+            var normalizedColorId = NormalizeOptionalGuid(request.ColorId);
+            var normalizedSizeId = NormalizeOptionalGuid(request.SizeId);
 
             // Validate required foreign key references before insert to avoid FK exceptions.
             string categoryCheckQuery = @"SELECT 1 FROM categories WHERE id = @Id LIMIT 1";
@@ -52,10 +63,10 @@ namespace elemechWisetrack.DataBaseLayer
                 }
             }
 
-            if (request.SubCategoryId.HasValue)
+            if (normalizedSubCategoryId.HasValue)
             {
                 using var subCategoryCmd = new NpgsqlCommand(categoryCheckQuery, conn);
-                subCategoryCmd.Parameters.AddWithValue("@Id", request.SubCategoryId.Value);
+                subCategoryCmd.Parameters.AddWithValue("@Id", normalizedSubCategoryId.Value);
                 var exists = await subCategoryCmd.ExecuteScalarAsync();
                 if (exists == null)
                 {
@@ -77,13 +88,13 @@ namespace elemechWisetrack.DataBaseLayer
                 return null;
             }
 
-            var brandValidation = await ValidateOptionalFk("brands", request.BrandId, "brandid");
+            var brandValidation = await ValidateOptionalFk("brands", normalizedBrandId, "brandid");
             if (brandValidation != null) return brandValidation;
 
-            var colorValidation = await ValidateOptionalFk("colors", request.ColorId, "colorid");
+            var colorValidation = await ValidateOptionalFk("colors", normalizedColorId, "colorid");
             if (colorValidation != null) return colorValidation;
 
-            var sizeValidation = await ValidateOptionalFk("sizes", request.SizeId, "sizeid");
+            var sizeValidation = await ValidateOptionalFk("sizes", normalizedSizeId, "sizeid");
             if (sizeValidation != null) return sizeValidation;
 
             string userQuery = @"SELECT ""Id"" FROM ""AspNetUsers"" WHERE LOWER(""Email"")=LOWER(@Email) LIMIT 1";
@@ -142,10 +153,10 @@ namespace elemechWisetrack.DataBaseLayer
             insertCmd.Parameters.AddWithValue("@ShortDescription", (object?)request.ShortDescription ?? DBNull.Value);
             insertCmd.Parameters.AddWithValue("@Description", (object?)request.Description ?? DBNull.Value);
             insertCmd.Parameters.AddWithValue("@CategoryId", request.CategoryId);
-            insertCmd.Parameters.AddWithValue("@SubCategoryId", (object?)request.SubCategoryId ?? DBNull.Value);
-            insertCmd.Parameters.AddWithValue("@BrandId", (object?)request.BrandId ?? DBNull.Value);
-            insertCmd.Parameters.AddWithValue("@ColorId", (object?)request.ColorId ?? DBNull.Value);
-            insertCmd.Parameters.AddWithValue("@SizeId", (object?)request.SizeId ?? DBNull.Value);
+            insertCmd.Parameters.AddWithValue("@SubCategoryId", (object?)normalizedSubCategoryId ?? DBNull.Value);
+            insertCmd.Parameters.AddWithValue("@BrandId", (object?)normalizedBrandId ?? DBNull.Value);
+            insertCmd.Parameters.AddWithValue("@ColorId", (object?)normalizedColorId ?? DBNull.Value);
+            insertCmd.Parameters.AddWithValue("@SizeId", (object?)normalizedSizeId ?? DBNull.Value);
             insertCmd.Parameters.AddWithValue("@Price", request.Price);
             insertCmd.Parameters.AddWithValue("@DiscountPrice", (object?)request.DiscountPrice ?? DBNull.Value);
             insertCmd.Parameters.AddWithValue("@CostPrice", (object?)request.CostPrice ?? DBNull.Value);
@@ -678,6 +689,11 @@ namespace elemechWisetrack.DataBaseLayer
             using var conn = new NpgsqlConnection(DbConnection);
             await conn.OpenAsync();
 
+            var normalizedSubCategoryId = NormalizeOptionalGuid(request.SubCategoryId);
+            var normalizedBrandId = NormalizeOptionalGuid(request.BrandId);
+            var normalizedColorId = NormalizeOptionalGuid(request.ColorId);
+            var normalizedSizeId = NormalizeOptionalGuid(request.SizeId);
+
             string query = @"
 UPDATE products
 SET name = @Name,
@@ -716,10 +732,10 @@ WHERE id = @Id";
             cmd.Parameters.AddWithValue("@ShortDescription", (object?)request.ShortDescription ?? DBNull.Value);
             cmd.Parameters.AddWithValue("@Description", (object?)request.Description ?? DBNull.Value);
             cmd.Parameters.AddWithValue("@CategoryId", request.CategoryId);
-            cmd.Parameters.AddWithValue("@SubCategoryId", (object?)request.SubCategoryId ?? DBNull.Value);
-            cmd.Parameters.AddWithValue("@BrandId", (object?)request.BrandId ?? DBNull.Value);
-            cmd.Parameters.AddWithValue("@ColorId", (object?)request.ColorId ?? DBNull.Value);
-            cmd.Parameters.AddWithValue("@SizeId", (object?)request.SizeId ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("@SubCategoryId", (object?)normalizedSubCategoryId ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("@BrandId", (object?)normalizedBrandId ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("@ColorId", (object?)normalizedColorId ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("@SizeId", (object?)normalizedSizeId ?? DBNull.Value);
             cmd.Parameters.AddWithValue("@Price", request.Price);
             cmd.Parameters.AddWithValue("@DiscountPrice", (object?)request.DiscountPrice ?? DBNull.Value);
             cmd.Parameters.AddWithValue("@CostPrice", (object?)request.CostPrice ?? DBNull.Value);
