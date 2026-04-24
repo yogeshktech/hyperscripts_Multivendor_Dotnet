@@ -1,8 +1,10 @@
 ﻿using elemechWisetrack.BusinessLayer;
 using elemechWisetrack.Models;
+using elemechWisetrack.others;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using System.Security.Claims;
+using System.Text.Json;
 
 namespace elemechWisetrack.Controllers
 {
@@ -12,9 +14,11 @@ namespace elemechWisetrack.Controllers
     public class OrdersController : ControllerBase
     {
         private readonly IBusinessLayer _businessLayer;
-        public OrdersController(IBusinessLayer businessLayer)
+        private readonly IEmailService _emailService;
+        public OrdersController(IBusinessLayer businessLayer, IEmailService emailService)
         {
             this._businessLayer = businessLayer;
+            _emailService = emailService;
         }
 
         [HttpPost("checkout")]
@@ -43,6 +47,13 @@ namespace elemechWisetrack.Controllers
                 return Unauthorized();
 
             var result = await _businessLayer.CreateOrder(email, model);
+            if (TryReadSuccess(result) && TryReadString(result, "orderId", out var orderId))
+            {
+                await _emailService.SendAsync(
+                    email,
+                    "Order placed successfully",
+                    $"<p>Your order has been placed successfully.</p><p>Order ID: <b>{orderId}</b></p>");
+            }
             return Ok(result);
         }
 
@@ -170,6 +181,19 @@ namespace elemechWisetrack.Controllers
             model.UpdatedByEmail = email;
 
             var result = await _businessLayer.UpdateOrderStatus(model);
+            if (TryReadSuccess(result))
+            {
+                var customerEmail = TryReadString(result, "customerEmail", out var ce) ? ce : "";
+                var status = TryReadString(result, "status", out var st) ? st : model.Status;
+                var orderId = TryReadString(result, "orderId", out var oid) ? oid : model.OrderId.ToString();
+                if (!string.IsNullOrWhiteSpace(customerEmail))
+                {
+                    await _emailService.SendAsync(
+                        customerEmail,
+                        "Order status updated",
+                        $"<p>Your order status has been updated.</p><p>Order ID: <b>{orderId}</b></p><p>New Status: <b>{status}</b></p>");
+                }
+            }
             return Ok(result);
         }
 
@@ -189,6 +213,40 @@ namespace elemechWisetrack.Controllers
 
             var result = await _businessLayer.GetOrderDetails(email, orderId);
             return Ok(result);
+        }
+
+        private static bool TryReadSuccess(object? result)
+        {
+            if (result == null) return false;
+            try
+            {
+                using var json = JsonDocument.Parse(JsonSerializer.Serialize(result));
+                if (json.RootElement.TryGetProperty("success", out var successEl))
+                {
+                    return successEl.ValueKind == JsonValueKind.True ||
+                           (successEl.ValueKind == JsonValueKind.String &&
+                            bool.TryParse(successEl.GetString(), out var b) && b);
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        private static bool TryReadString(object? result, string property, out string value)
+        {
+            value = string.Empty;
+            if (result == null) return false;
+            try
+            {
+                using var json = JsonDocument.Parse(JsonSerializer.Serialize(result));
+                if (json.RootElement.TryGetProperty(property, out var el))
+                {
+                    value = el.ToString() ?? string.Empty;
+                    return !string.IsNullOrWhiteSpace(value);
+                }
+            }
+            catch { }
+            return false;
         }
     }
 }

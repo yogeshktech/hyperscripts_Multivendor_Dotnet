@@ -1509,20 +1509,21 @@ ORDER BY o.created_at DESC";
             }
 
             // 🔹 Get current status
-            string getQuery = @"SELECT order_status FROM orders WHERE id=@id";
+            string getQuery = @"SELECT order_status, user_email FROM orders WHERE id=@id";
 
             string currentStatus;
+            string customerEmail;
 
             using (var cmd = new NpgsqlCommand(getQuery, conn))
             {
                 cmd.Parameters.AddWithValue("@id", model.OrderId);
 
-                var result = await cmd.ExecuteScalarAsync();
-
-                if (result == null)
+                using var reader = await cmd.ExecuteReaderAsync();
+                if (!await reader.ReadAsync())
                     return new { success = false, message = "Order not found" };
 
-                currentStatus = result.ToString();
+                currentStatus = reader.IsDBNull(0) ? "" : reader.GetString(0);
+                customerEmail = reader.IsDBNull(1) ? "" : reader.GetString(1);
             }
 
             // ❌ Prevent update if completed
@@ -1566,7 +1567,10 @@ ORDER BY o.created_at DESC";
             return new
             {
                 success = true,
-                message = $"Order status updated to {model.Status}"
+                message = $"Order status updated to {model.Status}",
+                orderId = model.OrderId,
+                customerEmail,
+                status = model.Status
             };
         }
 

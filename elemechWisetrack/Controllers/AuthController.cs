@@ -11,6 +11,7 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
 using UM = elemechWisetrack.UserManager;
+using elemechWisetrack.others;
 
 namespace elemechWisetrack.Controllers
 {
@@ -25,6 +26,7 @@ namespace elemechWisetrack.Controllers
         private readonly IConfiguration _config;
         private readonly IBusinessLayer _businessLayer;
         private readonly ILogger<AuthController> _logger;
+        private readonly IEmailService _emailService;
 
         public AuthController(
             IApplicationUserManagement applicationUserManagement,
@@ -32,7 +34,8 @@ namespace elemechWisetrack.Controllers
             UserManager<ApplicationUser> userManager,
             IConfiguration config,
             IBusinessLayer businessLayer,
-            ILogger<AuthController> logger)
+            ILogger<AuthController> logger,
+            IEmailService emailService)
         {
             _applicationUserManagement = applicationUserManagement;
             _userManager = userManager;
@@ -40,6 +43,7 @@ namespace elemechWisetrack.Controllers
             _config = config;
             _businessLayer = businessLayer;
             _logger = logger;
+            _emailService = emailService;
         }
 
         [Route("login")]
@@ -341,6 +345,11 @@ namespace elemechWisetrack.Controllers
                     return BadRequest(new { success = false, message = resetResult.Item2 ?? "Unable to change password." });
                 }
 
+                await _emailService.SendAsync(
+                    userEmail,
+                    "Vendor password changed",
+                    "<p>Your vendor account password was changed successfully.</p>");
+
                 return Ok(new { success = true, message = "Password changed successfully." });
             }
             catch (Exception ex)
@@ -451,6 +460,11 @@ namespace elemechWisetrack.Controllers
                     var msg = string.Join("; ", resetResult.Errors.Select(e => e.Description));
                     return BadRequest(new { success = false, message = string.IsNullOrEmpty(msg) ? "Unable to change password." : msg });
                 }
+
+                await _emailService.SendAsync(
+                    email,
+                    "Password changed",
+                    "<p>Your account password was changed successfully.</p>");
 
                 return Ok(new { success = true, message = "Password updated successfully." });
             }

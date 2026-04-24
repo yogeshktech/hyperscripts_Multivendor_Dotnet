@@ -12,6 +12,7 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
+using elemechWisetrack.others;
 
 namespace elemechWisetrack.Controllers
 {
@@ -23,14 +24,16 @@ namespace elemechWisetrack.Controllers
         private SignInManager<ApplicationUser> _signInManager;
         private readonly RoleManager<IdentityRole> _roleManager;
         private readonly ILogger<AdminController> _logger;
+        private readonly IEmailService _emailService;
 
-        public AdminController(IBusinessLayer businessLayer, SignInManager<ApplicationUser> signInManager, UserManager<ApplicationUser> userManager, RoleManager<IdentityRole> roleManager, ILogger<AdminController> logger, IConfiguration configuration)
+        public AdminController(IBusinessLayer businessLayer, SignInManager<ApplicationUser> signInManager, UserManager<ApplicationUser> userManager, RoleManager<IdentityRole> roleManager, ILogger<AdminController> logger, IConfiguration configuration, IEmailService emailService)
         {
             this._businessLayer = businessLayer;
             this._userManager = userManager;
             this._signInManager = signInManager;
             this._roleManager = roleManager;
             _logger = logger;
+            _emailService = emailService;
         }
 
         [Route("register")]
@@ -38,6 +41,18 @@ namespace elemechWisetrack.Controllers
         public async Task<IActionResult> AddUser(IFormCollection form)
         {
             var result = await _businessLayer.AddUser(form);
+            if (IsSuccess(result))
+            {
+                var email = form["email"].ToString();
+                var password = form["password"].ToString();
+                if (!string.IsNullOrWhiteSpace(email))
+                {
+                    await _emailService.SendAsync(
+                        email,
+                        "Your account has been created",
+                        $"<p>Hello,</p><p>Your user account has been created successfully.</p><p>Email: <b>{email}</b></p><p>Password: <b>{password}</b></p>");
+                }
+            }
             return Ok(result);
         }
 
@@ -127,6 +142,18 @@ namespace elemechWisetrack.Controllers
             }
 
             var registerResultFinal = await _businessLayer.RegisterVendor(form);
+            if (IsSuccess(registerResultFinal))
+            {
+                var email = form["email"].ToString();
+                var password = form["password"].ToString();
+                if (!string.IsNullOrWhiteSpace(email))
+                {
+                    await _emailService.SendAsync(
+                        email,
+                        "Vendor account created",
+                        $"<p>Hello,</p><p>Your vendor account has been created successfully.</p><p>Email: <b>{email}</b></p><p>Password: <b>{password}</b></p><p>Status: <b>Pending Approval</b></p>");
+                }
+            }
             return Ok(registerResultFinal);
         }
 
@@ -137,8 +164,36 @@ namespace elemechWisetrack.Controllers
             var adminId = User.FindFirstValue(ClaimTypes.Email);
 
             var result = await _businessLayer.ApproveVendor(id, adminId);
+            if (IsSuccess(result))
+            {
+                var vendor = await _userManager.FindByIdAsync(id);
+                if (vendor != null && !string.IsNullOrWhiteSpace(vendor.Email))
+                {
+                    await _emailService.SendAsync(
+                        vendor.Email,
+                        "Vendor account approved",
+                        $"<p>Hello {vendor.FirstName},</p><p>Your vendor account has been approved.</p>");
+                }
+            }
 
             return Ok(result);
+        }
+
+        private static bool IsSuccess(object? result)
+        {
+            if (result == null) return false;
+            try
+            {
+                using var json = JsonDocument.Parse(JsonSerializer.Serialize(result));
+                if (json.RootElement.TryGetProperty("success", out var successEl))
+                {
+                    return successEl.ValueKind == JsonValueKind.True ||
+                           (successEl.ValueKind == JsonValueKind.String &&
+                            bool.TryParse(successEl.GetString(), out var b) && b);
+                }
+            }
+            catch { }
+            return false;
         }
 
         [Authorize(Roles = "SUPERADMIN")]

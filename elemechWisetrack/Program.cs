@@ -10,6 +10,7 @@ using elemechWisetrack.BusinessLayer;
 using elemechWisetrack.DataBaseLayer;
 using elemechWisetrack.UserManager;
 using CareerCracker.S3Services;
+using elemechWisetrack.others;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -84,6 +85,7 @@ builder.Services.AddRazorPages();
 builder.Services.AddScoped<IBusinessLayer, BusinessLayer>();
 builder.Services.AddScoped<IDataBaseLayer, DataBaseLayer>();
 builder.Services.AddScoped<IApplicationUserManagement, ApplicationUserManagement>();
+builder.Services.AddScoped<IEmailService, EmailService>();
 
 // ======================================================
 // 7️⃣ CORS (MUST BE BEFORE AUTH)
