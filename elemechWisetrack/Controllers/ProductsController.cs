@@ -60,6 +60,14 @@ namespace elemechWisetrack.Controllers
             return Ok(result);
         }
 
+        [HttpGet("home-featured-sections")]
+        [AllowAnonymous]
+        public async Task<IActionResult> HomeFeaturedSections([FromQuery] int limit = 10)
+        {
+            var result = await _businessLayer.GetHomeFeaturedSections(limit);
+            return Ok(result);
+        }
+
         private static Guid[] MergeGuidFilters(IEnumerable<Guid>? list, string? commaSeparated)
         {
             var set = new HashSet<Guid>();
