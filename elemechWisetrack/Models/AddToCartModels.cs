@@ -194,6 +194,9 @@ namespace elemechWisetrack.Models
         public string Image { get; set; }
         public string? Link { get; set; }
         public bool IsActive { get; set; }
+        public string? Placement { get; set; }
+
+
     }
 
     // 👉 For Create (FORM-DATA)
@@ -202,6 +205,7 @@ namespace elemechWisetrack.Models
         public string Title { get; set; }
         public IFormFile Image { get; set; }
         public string? Link { get; set; }
+        public string? Placement { get; set; }
     }
 
     // 👉 For Update (FORM-DATA)
@@ -209,9 +213,10 @@ namespace elemechWisetrack.Models
     {
         public Guid Id { get; set; }
         public string Title { get; set; }
-        public IFormFile Image { get; set; } // optional
+        public IFormFile? Image { get; set; } // optional
         public string? Link { get; set; }
         public bool IsActive { get; set; }
+        public string? Placement { get; set; }
     }
 
     // 👉 DB Models
@@ -220,6 +225,7 @@ namespace elemechWisetrack.Models
         public string Title { get; set; }
         public string Image { get; set; }
         public string? Link { get; set; } = null;  // ✅ optional
+        public string? Placement { get; set; }
     }
 
     public class UpdateBannerDbModel
@@ -229,6 +235,7 @@ namespace elemechWisetrack.Models
         public string Image { get; set; }
         public string? Link { get; set; } = null;  // ✅ optional
         public bool IsActive { get; set; }
+        public string? Placement { get; set; }
     }
 
     public class CheckoutDetailsResponse

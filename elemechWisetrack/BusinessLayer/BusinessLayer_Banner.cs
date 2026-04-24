@@ -32,7 +32,8 @@ namespace elemechWisetrack.BusinessLayer
             {
                 Title = model.Title,
                 Image = imagePath ?? "",
-                Link = model.Link
+                Link = model.Link,
+                Placement = model.Placement
             });
         }
 
@@ -60,7 +61,8 @@ namespace elemechWisetrack.BusinessLayer
                 Title = model.Title,
                 Image = imagePath,
                 Link = model.Link,
-                IsActive = model.IsActive
+                IsActive = model.IsActive,
+                Placement = model.Placement
             });
         }
 

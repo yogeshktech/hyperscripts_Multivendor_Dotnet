@@ -464,6 +464,11 @@
         "Name": "Link",
         "Type": "System.String",
         "IsRequired": false
+      },
+      {
+        "Name": "Placement",
+        "Type": "System.String",
+        "IsRequired": false
       }
     ],
     "ReturnTypes": []
@@ -525,6 +530,11 @@
       {
         "Name": "IsActive",
         "Type": "System.Boolean",
+        "IsRequired": false
+      },
+      {
+        "Name": "Placement",
+        "Type": "System.String",
         "IsRequired": false
       }
     ],
