@@ -114,13 +114,15 @@ namespace elemechWisetrack.DataBaseLayer
                 SELECT
                     p.stockquantity,
                     COALESCE(p.trackinventory, TRUE),
-                    p.isdeleted
+                    p.isdeleted,
+                    p.price
                 FROM products p
                 WHERE p.id = @pid";
 
             int stock = 0;
             bool track = true;
             bool deleted;
+            decimal currentPrice = 0m;
             using (var pCmd = new NpgsqlCommand(productSql, conn))
             {
                 pCmd.Parameters.AddWithValue("@pid", model.ProductId);
@@ -140,6 +142,9 @@ namespace elemechWisetrack.DataBaseLayer
                     track = true;
 
                 deleted = !r.IsDBNull(2) && Convert.ToBoolean(r.GetValue(2));
+
+                if (!r.IsDBNull(3))
+                    currentPrice = Convert.ToDecimal(r.GetValue(3));
             }
 
             if (deleted)
@@ -172,21 +177,36 @@ namespace elemechWisetrack.DataBaseLayer
                 };
             }
 
-            string query = @"
-                INSERT INTO cart_items (cart_id, product_id, quantity, price)
-                VALUES (@cart_id, @product_id, @quantity, @price)
-                ON CONFLICT (cart_id, product_id)
-                DO UPDATE SET quantity = cart_items.quantity + EXCLUDED.quantity";
+            var effectivePrice = currentPrice > 0 ? currentPrice : model.Price;
+            if (effectivePrice <= 0)
+                return new { success = false, message = "Invalid product price." };
 
-            using var cmd = new NpgsqlCommand(query, conn);
-            cmd.Parameters.AddWithValue("@cart_id", cartId);
-            cmd.Parameters.AddWithValue("@product_id", model.ProductId);
-            cmd.Parameters.AddWithValue("@quantity", model.Quantity);
-            cmd.Parameters.AddWithValue("@price", model.Price);
+            const string updateSql = @"
+                UPDATE cart_items
+                SET quantity = quantity + @quantity, price = @price, updated_at = CURRENT_TIMESTAMP
+                WHERE cart_id = @cart_id AND product_id = @product_id";
+            using var updateCmd = new NpgsqlCommand(updateSql, conn);
+            updateCmd.Parameters.AddWithValue("@quantity", model.Quantity);
+            updateCmd.Parameters.AddWithValue("@price", effectivePrice);
+            updateCmd.Parameters.AddWithValue("@cart_id", cartId);
+            updateCmd.Parameters.AddWithValue("@product_id", model.ProductId);
 
-            await cmd.ExecuteNonQueryAsync();
+            var updatedRows = await updateCmd.ExecuteNonQueryAsync();
 
-            return new { success = true, Success = true };
+            if (updatedRows == 0)
+            {
+                const string insertSql = @"
+                    INSERT INTO cart_items (cart_id, product_id, quantity, price)
+                    VALUES (@cart_id, @product_id, @quantity, @price)";
+                using var insertCmd = new NpgsqlCommand(insertSql, conn);
+                insertCmd.Parameters.AddWithValue("@cart_id", cartId);
+                insertCmd.Parameters.AddWithValue("@product_id", model.ProductId);
+                insertCmd.Parameters.AddWithValue("@quantity", model.Quantity);
+                insertCmd.Parameters.AddWithValue("@price", effectivePrice);
+                await insertCmd.ExecuteNonQueryAsync();
+            }
+
+            return new { success = true, message = "Item added to cart successfully" };
         }
         //    public async Task<object> GetCart(string email, string ip)
         //    {
