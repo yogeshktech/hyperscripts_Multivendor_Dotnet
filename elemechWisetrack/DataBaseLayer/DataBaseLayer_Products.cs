@@ -126,12 +126,12 @@ namespace elemechWisetrack.DataBaseLayer
                 (id, name, slug, shortdescription, description, categoryid, subcategoryid, brandid, colorid, sizeid,
                  price, discountprice, costprice, taxpercentage, sku, stockquantity, minstockquantity, trackinventory,
                  mainimage, galleryimages, weight, length, width, height, metatitle, metadescription, metakeywords,
-                 isactive, isfeatured, isdeleted, createdby, createddate)
+                 isactive, isfeatured, isdeleted, sales_status, createdby, createddate)
                 VALUES
                 (@Id, @Name, @Slug, @ShortDescription, @Description, @CategoryId, @SubCategoryId, @BrandId, @ColorId, @SizeId,
                  @Price, @DiscountPrice, @CostPrice, @TaxPercentage, @SKU, @StockQuantity, @MinStockQuantity, @TrackInventory,
                  @MainImage, @GalleryImages, @Weight, @Length, @Width, @Height, @MetaTitle, @MetaDescription, @MetaKeywords,
-                 @IsActive, @IsFeatured, @IsDeleted, @CreatedBy, @CreatedDate)";
+                 @IsActive, @IsFeatured, @IsDeleted, @SalesStatus, @CreatedBy, @CreatedDate)";
 
             Guid productId = Guid.NewGuid();
 
@@ -166,6 +166,7 @@ namespace elemechWisetrack.DataBaseLayer
             insertCmd.Parameters.AddWithValue("@IsActive", request.IsActive);
             insertCmd.Parameters.AddWithValue("@IsFeatured", request.IsFeatured);
             insertCmd.Parameters.AddWithValue("@IsDeleted", request.IsDeleted);
+            insertCmd.Parameters.AddWithValue("@SalesStatus", string.IsNullOrWhiteSpace(request.SalesStatus) ? "Inactive" : request.SalesStatus.Trim());
             insertCmd.Parameters.AddWithValue("@CreatedBy", (object?)userId ?? DBNull.Value);
             insertCmd.Parameters.AddWithValue("@CreatedDate", DateTime.UtcNow);
 
@@ -286,7 +287,7 @@ namespace elemechWisetrack.DataBaseLayer
             SELECT p.id, p.name, p.slug, p.shortdescription, p.description, p.categoryid, p.subcategoryid, p.brandid,
                    p.colorid, p.sizeid, p.price, p.discountprice, p.costprice, p.taxpercentage, p.sku, p.stockquantity,
                    p.minstockquantity, p.trackinventory, p.mainimage, p.galleryimages, p.weight, p.length, p.width, p.height,
-                   p.metatitle, p.metadescription, p.metakeywords, p.isactive, p.isfeatured, p.isdeleted, p.createdby, p.createddate,
+                   p.metatitle, p.metadescription, p.metakeywords, p.isactive, p.isfeatured, p.isdeleted, p.sales_status, p.createdby, p.createddate,
                    COALESCE(NULLIF(TRIM(COALESCE(u.""FirstName"", '') || ' ' || COALESCE(u.""LastName"", '')), ''), u.""UserName"", u.""Email"", '') AS createdbyname,
                    b.name AS brandname, cat.name AS categoryname,
                    subcat.name AS subcategoryname,
@@ -504,7 +505,7 @@ namespace elemechWisetrack.DataBaseLayer
             SELECT p.id, p.name, p.slug, p.shortdescription, p.description, p.categoryid, p.subcategoryid, p.brandid,
                    p.colorid, p.sizeid, p.price, p.discountprice, p.costprice, p.taxpercentage, p.sku, p.stockquantity,
                    p.minstockquantity, p.trackinventory, p.mainimage, p.galleryimages, p.weight, p.length, p.width, p.height,
-                   p.metatitle, p.metadescription, p.metakeywords, p.isactive, p.isfeatured, p.isdeleted, p.createdby, p.createddate,
+                   p.metatitle, p.metadescription, p.metakeywords, p.isactive, p.isfeatured, p.isdeleted, p.sales_status, p.createdby, p.createddate,
                    COALESCE(NULLIF(TRIM(COALESCE(u.""FirstName"", '') || ' ' || COALESCE(u.""LastName"", '')), ''), u.""UserName"", u.""Email"", '') AS createdbyname,
                    b.name AS brandname, cat.name AS categoryname,
                    subcat.name AS subcategoryname,
@@ -593,6 +594,7 @@ namespace elemechWisetrack.DataBaseLayer
                 isactive = reader["isactive"],
                 isfeatured = reader["isfeatured"],
                 isdeleted = reader["isdeleted"],
+                sales_status = reader["sales_status"],
                 createdby = reader["createdby"],
                 createdtime = reader["createddate"],
                 createdbyname = reader["createdbyname"]
@@ -607,7 +609,7 @@ namespace elemechWisetrack.DataBaseLayer
             SELECT p.id, p.name, p.slug, p.shortdescription, p.description, p.categoryid, p.subcategoryid, p.brandid,
                    p.colorid, p.sizeid, p.price, p.discountprice, p.costprice, p.taxpercentage, p.sku, p.stockquantity,
                    p.minstockquantity, p.trackinventory, p.mainimage, p.galleryimages, p.weight, p.length, p.width, p.height,
-                   p.metatitle, p.metadescription, p.metakeywords, p.isactive, p.isfeatured, p.isdeleted, p.createdby, p.createddate,
+                   p.metatitle, p.metadescription, p.metakeywords, p.isactive, p.isfeatured, p.isdeleted, p.sales_status, p.createdby, p.createddate,
                    COALESCE(NULLIF(TRIM(COALESCE(u.""FirstName"", '') || ' ' || COALESCE(u.""LastName"", '')), ''), u.""UserName"", u.""Email"", '') AS createdbyname,
                    b.name AS brandname, cat.name AS categoryname,
                    subcat.name AS subcategoryname,
@@ -645,7 +647,7 @@ namespace elemechWisetrack.DataBaseLayer
             SELECT p.id, p.name, p.slug, p.shortdescription, p.description, p.categoryid, p.subcategoryid, p.brandid,
                    p.colorid, p.sizeid, p.price, p.discountprice, p.costprice, p.taxpercentage, p.sku, p.stockquantity,
                    p.minstockquantity, p.trackinventory, p.mainimage, p.galleryimages, p.weight, p.length, p.width, p.height,
-                   p.metatitle, p.metadescription, p.metakeywords, p.isactive, p.isfeatured, p.isdeleted, p.createdby, p.createddate,
+                   p.metatitle, p.metadescription, p.metakeywords, p.isactive, p.isfeatured, p.isdeleted, p.sales_status, p.createdby, p.createddate,
                    COALESCE(NULLIF(TRIM(COALESCE(u.""FirstName"", '') || ' ' || COALESCE(u.""LastName"", '')), ''), u.""UserName"", u.""Email"", '') AS createdbyname,
                    b.name AS brandname, cat.name AS categoryname,
                    subcat.name AS subcategoryname,
@@ -703,7 +705,8 @@ SET name = @Name,
     metadescription = @MetaDescription,
     metakeywords = @MetaKeywords,
     isactive = @IsActive,
-    isfeatured = @IsFeatured
+    isfeatured = @IsFeatured,
+    sales_status = COALESCE(NULLIF(@SalesStatus, ''), sales_status)
 WHERE id = @Id";
 
             using var cmd = new NpgsqlCommand(query, conn);
@@ -734,6 +737,7 @@ WHERE id = @Id";
             cmd.Parameters.AddWithValue("@MetaKeywords", (object?)request.MetaKeywords ?? DBNull.Value);
             cmd.Parameters.AddWithValue("@IsActive", request.IsActive);
             cmd.Parameters.AddWithValue("@IsFeatured", request.IsFeatured);
+            cmd.Parameters.AddWithValue("@SalesStatus", (object?)request.SalesStatus?.Trim() ?? DBNull.Value);
 
             int rows = await cmd.ExecuteNonQueryAsync();
             if (rows == 0)

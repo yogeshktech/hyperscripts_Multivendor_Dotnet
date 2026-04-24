@@ -81,6 +81,7 @@ namespace elemechWisetrack.Models
         public bool IsActive { get; set; } = true;
         public bool IsFeatured { get; set; } = false;
         public bool IsDeleted { get; set; } = false;
+        public string? SalesStatus { get; set; }
     }
 
     //public class BrandInsertModel

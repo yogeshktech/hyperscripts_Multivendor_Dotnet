@@ -324,15 +324,19 @@ CREATE TABLE IF NOT EXISTS blogs (
     updated_at TIMESTAMP NULL
 );
 
-CREATE TABLE IF NOT EXISTS banners (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+CREATE TABLE banners (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     title VARCHAR(255) NOT NULL,
     image TEXT NOT NULL,
-    link TEXT NULL,
-    is_active BOOLEAN NOT NULL DEFAULT TRUE,
-    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP NULL
+    link TEXT,
+    placement VARCHAR(20) NOT NULL DEFAULT 'top',
+    is_active BOOLEAN NOT NULL DEFAULT true,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT banners_placement_check
+        CHECK (placement IN ('top', 'middle', 'bottom'))
 );
+
 
 CREATE TABLE IF NOT EXISTS articles (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
