@@ -1625,6 +1625,38 @@
   },
   {
     "ContainingType": "elemechWisetrack.Controllers.ProductsController",
+    "Method": "HomeFeaturedSections",
+    "RelativePath": "api/products/home-featured-sections",
+    "HttpMethod": "GET",
+    "IsController": true,
+    "Order": 0,
+    "Parameters": [
+      {
+        "Name": "limit",
+        "Type": "System.Int32",
+        "IsRequired": false
+      }
+    ],
+    "ReturnTypes": []
+  },
+  {
+    "ContainingType": "elemechWisetrack.Controllers.ProductsController",
+    "Method": "HomeIsFeaturedSections",
+    "RelativePath": "api/products/home-isfeatured-sections",
+    "HttpMethod": "GET",
+    "IsController": true,
+    "Order": 0,
+    "Parameters": [
+      {
+        "Name": "limit",
+        "Type": "System.Int32",
+        "IsRequired": false
+      }
+    ],
+    "ReturnTypes": []
+  },
+  {
+    "ContainingType": "elemechWisetrack.Controllers.ProductsController",
     "Method": "ImportProducts",
     "RelativePath": "api/products/import",
     "HttpMethod": "POST",
@@ -1800,6 +1832,11 @@
       {
         "Name": "IsDeleted",
         "Type": "System.Boolean",
+        "IsRequired": false
+      },
+      {
+        "Name": "SalesStatus",
+        "Type": "System.String",
         "IsRequired": false
       }
     ],
@@ -2099,6 +2136,11 @@
       {
         "Name": "IsDeleted",
         "Type": "System.Boolean",
+        "IsRequired": false
+      },
+      {
+        "Name": "SalesStatus",
+        "Type": "System.String",
         "IsRequired": false
       }
     ],
