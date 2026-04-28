@@ -23,13 +23,13 @@ namespace elemechWisetrack.others
         {
             if (string.IsNullOrWhiteSpace(to)) return false;
 
-            var host = _configuration["Email:SmtpHost"];
-            var portRaw = _configuration["Email:SmtpPort"];
-            var username = _configuration["Email:Username"];
-            var password = _configuration["Email:Password"];
-            var fromEmail = _configuration["Email:FromEmail"] ?? username;
-            var fromName = _configuration["Email:FromName"] ?? "Elemech";
-            var enableSslRaw = _configuration["Email:EnableSsl"];
+            var host = Pick("Email:SmtpHost", "Email:Host", "SMTP_HOST", "MAIL_HOST");
+            var portRaw = Pick("Email:SmtpPort", "Email:Port", "SMTP_PORT", "MAIL_PORT");
+            var username = Pick("Email:Username", "Email:User", "SMTP_USER", "MAIL_USERNAME");
+            var password = Pick("Email:Password", "SMTP_PASS", "MAIL_PASSWORD");
+            var fromEmail = Pick("Email:FromEmail", "MAIL_FROM", "Email:Username", "SMTP_USER", "MAIL_USERNAME");
+            var fromName = Pick("Email:FromName", "MAIL_FROM_NAME") ?? "Elemech";
+            var enableSslRaw = Pick("Email:EnableSsl", "SMTP_SSL", "MAIL_SSL");
 
             if (string.IsNullOrWhiteSpace(host) ||
                 string.IsNullOrWhiteSpace(username) ||
@@ -70,6 +70,17 @@ namespace elemechWisetrack.others
                 _logger.LogError(ex, "Failed to send email to {To}", to);
                 return false;
             }
+        }
+
+        private string? Pick(params string[] keys)
+        {
+            foreach (var key in keys)
+            {
+                var value = _configuration[key];
+                if (!string.IsNullOrWhiteSpace(value))
+                    return value.Trim();
+            }
+            return null;
         }
     }
 }

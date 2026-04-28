@@ -544,7 +544,20 @@ namespace elemechWisetrack.DataBaseLayer
                     await cmd.ExecuteNonQueryAsync();
                 }
 
-                return new { success = true, message = "Payment verified & log updated" };
+                string customerEmail = "";
+                using (var cmd = new NpgsqlCommand("SELECT user_email FROM orders WHERE id=@id", conn))
+                {
+                    cmd.Parameters.AddWithValue("@id", orderId);
+                    customerEmail = (await cmd.ExecuteScalarAsync())?.ToString() ?? "";
+                }
+
+                return new
+                {
+                    success = true,
+                    message = "Payment verified & log updated",
+                    orderId,
+                    customerEmail
+                };
             }
             catch (Exception ex)
             {

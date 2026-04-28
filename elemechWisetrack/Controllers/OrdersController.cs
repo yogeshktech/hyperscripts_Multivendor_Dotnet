@@ -43,6 +43,9 @@ namespace elemechWisetrack.Controllers
                            User.FindFirst("email")?.Value ??
                            User.FindFirst("UserName")?.Value;
 
+            if (string.IsNullOrWhiteSpace(email) && !string.IsNullOrWhiteSpace(model?.Email))
+                email = model.Email;
+
             if (string.IsNullOrEmpty(email))
                 return Unauthorized();
 
@@ -61,6 +64,27 @@ namespace elemechWisetrack.Controllers
         public async Task<IActionResult> Verify(RazorpayVerifyModel model)
         {
             var result = await _businessLayer.VerifyPayment(model);
+            if (TryReadSuccess(result))
+            {
+                var customerEmail = TryReadString(result, "customerEmail", out var ce) ? ce : "";
+                var orderId = TryReadString(result, "orderId", out var oid) ? oid : model.OrderId?.ToString() ?? "";
+                if (string.IsNullOrWhiteSpace(customerEmail))
+                {
+                    customerEmail = User.FindFirst(ClaimTypes.Email)?.Value ??
+                                    User.FindFirst("email")?.Value ??
+                                    User.FindFirst("UserName")?.Value ??
+                                    model.Email ??
+                                    "";
+                }
+
+                if (!string.IsNullOrWhiteSpace(customerEmail))
+                {
+                    await _emailService.SendAsync(
+                        customerEmail,
+                        "Payment successful - order confirmed",
+                        $"<p>Your payment was successful and your order is confirmed.</p><p>Order ID: <b>{orderId}</b></p>");
+                }
+            }
             return Ok(result);
         }
 

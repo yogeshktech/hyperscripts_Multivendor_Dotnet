@@ -66,6 +66,7 @@ namespace elemechWisetrack.Models
     {
         public Guid AddressId { get; set; }
         public string PaymentMethod { get; set; }
+        public string? Email { get; set; }
 
         public string? CouponCode { get; set; }
 
@@ -76,6 +77,8 @@ namespace elemechWisetrack.Models
         public string RazorpayOrderId { get; set; }
         public string RazorpayPaymentId { get; set; }
         public string RazorpaySignature { get; set; }
+        public Guid? OrderId { get; set; }
+        public string? Email { get; set; }
     }
 
     public class ExchangeRequestModel
