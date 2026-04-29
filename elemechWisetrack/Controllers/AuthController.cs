@@ -580,6 +580,58 @@ namespace elemechWisetrack.Controllers
             }
         }
 
+        [HttpPost("email/test")]
+        [Authorize]
+        public async Task<IActionResult> SendTestEmail([FromBody] JsonElement? body = null)
+        {
+            try
+            {
+                var to = User.FindFirst(ClaimTypes.Email)?.Value
+                         ?? User.FindFirst("email")?.Value
+                         ?? User.FindFirst("UserEmail")?.Value
+                         ?? User.FindFirst("UserName")?.Value;
+
+                if (body.HasValue && body.Value.ValueKind == JsonValueKind.Object)
+                {
+                    foreach (var prop in body.Value.EnumerateObject())
+                    {
+                        if (string.Equals(prop.Name, "email", StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(prop.Name, "to", StringComparison.OrdinalIgnoreCase))
+                        {
+                            var payloadEmail = prop.Value.GetString();
+                            if (!string.IsNullOrWhiteSpace(payloadEmail))
+                            {
+                                to = payloadEmail.Trim();
+                            }
+                            break;
+                        }
+                    }
+                }
+
+                if (string.IsNullOrWhiteSpace(to))
+                {
+                    return BadRequest(new { success = false, message = "Target email is required." });
+                }
+
+                var sent = await _emailService.SendAsync(
+                    to,
+                    "Test email from Unikbox backend",
+                    $"<p>This is a test email from Unikbox backend.</p><p>Sent at: <b>{DateTime.UtcNow:yyyy-MM-dd HH:mm:ss} UTC</b></p>");
+
+                if (!sent)
+                {
+                    return StatusCode(500, new { success = false, message = "Email service could not send the test email. Check SMTP settings/logs." });
+                }
+
+                return Ok(new { success = true, message = "Test email sent successfully.", to });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error while sending test email");
+                return StatusCode(500, new { success = false, message = "Error while sending test email: " + ex.Message });
+            }
+        }
+
 
 
 }
