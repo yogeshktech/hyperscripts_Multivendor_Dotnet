@@ -47,6 +47,45 @@ namespace elemechWisetrack.others
 
             try
             {
+                var primary = await TrySendAsync(to, subject, htmlBody, host, port, enableSsl, username, password, fromEmail, fromName);
+                if (primary)
+                {
+                    return true;
+                }
+
+                // Gmail deployments sometimes fail on one SMTP port due to infra/firewall
+                // policies. Retry once with the alternate secure port.
+                if (host.Contains("gmail.com", StringComparison.OrdinalIgnoreCase))
+                {
+                    var retryPort = port == 587 ? 465 : 587;
+                    var retrySsl = true;
+                    _logger.LogWarning("Primary SMTP send failed. Retrying Gmail SMTP on port {Port}.", retryPort);
+                    return await TrySendAsync(to, subject, htmlBody, host, retryPort, retrySsl, username, password, fromEmail, fromName);
+                }
+
+                return false;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to send email to {To}", to);
+                return false;
+            }
+        }
+
+        private async Task<bool> TrySendAsync(
+            string to,
+            string subject,
+            string htmlBody,
+            string host,
+            int port,
+            bool enableSsl,
+            string username,
+            string password,
+            string fromEmail,
+            string fromName)
+        {
+            try
+            {
                 using var message = new MailMessage
                 {
                     From = new MailAddress(fromEmail, fromName),
@@ -59,15 +98,19 @@ namespace elemechWisetrack.others
                 using var client = new SmtpClient(host, port)
                 {
                     EnableSsl = enableSsl,
+                    UseDefaultCredentials = false,
+                    DeliveryMethod = SmtpDeliveryMethod.Network,
+                    Timeout = 100000,
                     Credentials = new NetworkCredential(username, password)
                 };
 
                 await client.SendMailAsync(message);
+                _logger.LogInformation("Email sent to {To} via {Host}:{Port} (SSL={EnableSsl})", to, host, port, enableSsl);
                 return true;
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Failed to send email to {To}", to);
+                _logger.LogError(ex, "SMTP send failed for {To} via {Host}:{Port} (SSL={EnableSsl})", to, host, port, enableSsl);
                 return false;
             }
         }
