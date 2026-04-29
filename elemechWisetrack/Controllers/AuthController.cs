@@ -615,8 +615,8 @@ namespace elemechWisetrack.Controllers
 
                 var sent = await _emailService.SendAsync(
                     to,
-                    "Test email from Unikbox backend",
-                    $"<p>This is a test email from Unikbox backend.</p><p>Sent at: <b>{DateTime.UtcNow:yyyy-MM-dd HH:mm:ss} UTC</b></p>");
+                    "Test email from multivendor backend",
+                    $"<p>This is a test email from multivendor backend.</p><p>Sent at: <b>{DateTime.UtcNow:yyyy-MM-dd HH:mm:ss} UTC</b></p>");
 
                 if (!sent)
                 {
