@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using System.Security.Claims;
 using System.Text.Json;
+using System.Text;
 
 namespace elemechWisetrack.Controllers
 {
@@ -52,10 +53,11 @@ namespace elemechWisetrack.Controllers
             var result = await _businessLayer.CreateOrder(email, model);
             if (TryReadSuccess(result) && TryReadString(result, "orderId", out var orderId))
             {
+                var details = await GetOrderDetailsForEmail(email, orderId);
                 await _emailService.SendAsync(
                     email,
                     "Order placed successfully",
-                    $"<p>Your order has been placed successfully.</p><p>Order ID: <b>{orderId}</b></p>");
+                    BuildOrderPlacedHtml(orderId, details));
             }
             return Ok(result);
         }
@@ -79,10 +81,11 @@ namespace elemechWisetrack.Controllers
 
                 if (!string.IsNullOrWhiteSpace(customerEmail))
                 {
+                    var details = await GetOrderDetailsForEmail(customerEmail, orderId);
                     await _emailService.SendAsync(
                         customerEmail,
                         "Payment successful - order confirmed",
-                        $"<p>Your payment was successful and your order is confirmed.</p><p>Order ID: <b>{orderId}</b></p>");
+                        BuildPaymentConfirmedHtml(orderId, details));
                 }
             }
             return Ok(result);
@@ -212,10 +215,11 @@ namespace elemechWisetrack.Controllers
                 var orderId = TryReadString(result, "orderId", out var oid) ? oid : model.OrderId.ToString();
                 if (!string.IsNullOrWhiteSpace(customerEmail))
                 {
+                    var details = await GetOrderDetailsForEmail(customerEmail, orderId);
                     await _emailService.SendAsync(
                         customerEmail,
                         "Order status updated",
-                        $"<p>Your order status has been updated.</p><p>Order ID: <b>{orderId}</b></p><p>New Status: <b>{status}</b></p>");
+                        BuildStatusUpdatedHtml(orderId, status, details));
                 }
             }
             return Ok(result);
@@ -271,6 +275,195 @@ namespace elemechWisetrack.Controllers
             }
             catch { }
             return false;
+        }
+
+        private async Task<JsonElement?> GetOrderDetailsForEmail(string email, string orderIdText)
+        {
+            if (!Guid.TryParse(orderIdText, out var orderId))
+            {
+                return null;
+            }
+
+            var detailResult = await _businessLayer.GetOrderDetails(email, orderId);
+            if (!TryReadSuccess(detailResult))
+            {
+                return null;
+            }
+
+            try
+            {
+                using var json = JsonDocument.Parse(JsonSerializer.Serialize(detailResult));
+                if (json.RootElement.TryGetProperty("order", out var order))
+                {
+                    return order.Clone();
+                }
+            }
+            catch
+            {
+            }
+
+            return null;
+        }
+
+        private string BuildOrderPlacedHtml(string orderId, JsonElement? order)
+        {
+            var sb = new StringBuilder();
+            sb.Append("<h2>Thank you for your order</h2>");
+            sb.Append($"<p>Your order has been placed successfully.</p><p><b>Order ID:</b> {orderId}</p>");
+            AppendOrderDetailsHtml(sb, order);
+            return sb.ToString();
+        }
+
+        private string BuildPaymentConfirmedHtml(string orderId, JsonElement? order)
+        {
+            var sb = new StringBuilder();
+            sb.Append("<h2>Payment Successful</h2>");
+            sb.Append($"<p>Your payment was successful and your order is confirmed.</p><p><b>Order ID:</b> {orderId}</p>");
+            AppendOrderDetailsHtml(sb, order);
+            return sb.ToString();
+        }
+
+        private string BuildStatusUpdatedHtml(string orderId, string status, JsonElement? order)
+        {
+            var sb = new StringBuilder();
+            sb.Append("<h2>Order Status Updated</h2>");
+            sb.Append($"<p>Your order status has been updated.</p><p><b>Order ID:</b> {orderId}</p><p><b>New Status:</b> {status}</p>");
+            AppendOrderDetailsHtml(sb, order);
+            return sb.ToString();
+        }
+
+        private void AppendOrderDetailsHtml(StringBuilder sb, JsonElement? order)
+        {
+            if (!order.HasValue || order.Value.ValueKind != JsonValueKind.Object)
+            {
+                return;
+            }
+
+            var addressBlock = BuildAddressBlock(order.Value);
+            if (!string.IsNullOrWhiteSpace(addressBlock))
+            {
+                sb.Append("<h3>Delivery Address</h3>");
+                sb.Append(addressBlock);
+            }
+
+            var itemsTable = BuildItemsTable(order.Value);
+            if (!string.IsNullOrWhiteSpace(itemsTable))
+            {
+                sb.Append("<h3>Ordered Items</h3>");
+                sb.Append(itemsTable);
+            }
+        }
+
+        private string BuildAddressBlock(JsonElement order)
+        {
+            if (!order.TryGetProperty("Address", out var addr) || addr.ValueKind != JsonValueKind.Object)
+            {
+                return string.Empty;
+            }
+
+            var name = GetJsonString(addr, "Name");
+            var phone = GetJsonString(addr, "Phone");
+            var line1 = GetJsonString(addr, "AddressLine1");
+            var line2 = GetJsonString(addr, "AddressLine2");
+            var city = GetJsonString(addr, "City");
+            var state = GetJsonString(addr, "State");
+            var pincode = GetJsonString(addr, "Pincode");
+
+            var sb = new StringBuilder("<p style='margin:0'>");
+            if (!string.IsNullOrWhiteSpace(name)) sb.Append($"{name}<br/>");
+            if (!string.IsNullOrWhiteSpace(phone)) sb.Append($"{phone}<br/>");
+            if (!string.IsNullOrWhiteSpace(line1)) sb.Append($"{line1}<br/>");
+            if (!string.IsNullOrWhiteSpace(line2)) sb.Append($"{line2}<br/>");
+
+            var cityStatePin = $"{city} {state} {pincode}".Trim();
+            if (!string.IsNullOrWhiteSpace(cityStatePin)) sb.Append($"{cityStatePin}<br/>");
+            sb.Append("</p>");
+            return sb.ToString();
+        }
+
+        private string BuildItemsTable(JsonElement order)
+        {
+            if (!order.TryGetProperty("Items", out var items) || items.ValueKind != JsonValueKind.Array || items.GetArrayLength() == 0)
+            {
+                return string.Empty;
+            }
+
+            var sb = new StringBuilder();
+            sb.Append("<table style='border-collapse:collapse;width:100%;max-width:720px'>");
+            sb.Append("<thead><tr>");
+            sb.Append("<th style='text-align:left;border:1px solid #ddd;padding:8px'>Image</th>");
+            sb.Append("<th style='text-align:left;border:1px solid #ddd;padding:8px'>Product</th>");
+            sb.Append("<th style='text-align:left;border:1px solid #ddd;padding:8px'>Qty</th>");
+            sb.Append("<th style='text-align:left;border:1px solid #ddd;padding:8px'>Price</th>");
+            sb.Append("</tr></thead><tbody>");
+
+            foreach (var item in items.EnumerateArray())
+            {
+                var name = GetJsonString(item, "ProductName");
+                var qty = GetJsonString(item, "Quantity");
+                var price = GetJsonString(item, "Price");
+                var image = ResolveImageUrl(GetJsonString(item, "ProductImage"));
+
+                sb.Append("<tr>");
+                sb.Append("<td style='border:1px solid #ddd;padding:8px'>");
+                if (!string.IsNullOrWhiteSpace(image))
+                {
+                    sb.Append($"<img src='{image}' alt='product' width='60' height='60' style='object-fit:cover;border-radius:6px'/>");
+                }
+                else
+                {
+                    sb.Append("-");
+                }
+                sb.Append("</td>");
+                sb.Append($"<td style='border:1px solid #ddd;padding:8px'>{name}</td>");
+                sb.Append($"<td style='border:1px solid #ddd;padding:8px'>{qty}</td>");
+                sb.Append($"<td style='border:1px solid #ddd;padding:8px'>{price}</td>");
+                sb.Append("</tr>");
+            }
+
+            sb.Append("</tbody></table>");
+            return sb.ToString();
+        }
+
+        private string GetJsonString(JsonElement obj, string prop)
+        {
+            if (!obj.TryGetProperty(prop, out var el))
+            {
+                return string.Empty;
+            }
+
+            return el.ValueKind switch
+            {
+                JsonValueKind.String => el.GetString() ?? string.Empty,
+                JsonValueKind.Number => el.ToString(),
+                JsonValueKind.True => "true",
+                JsonValueKind.False => "false",
+                _ => string.Empty
+            };
+        }
+
+        private string ResolveImageUrl(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                return string.Empty;
+            }
+
+            if (raw.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                raw.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            {
+                return raw;
+            }
+
+            var s3Base = HttpContext?.RequestServices
+                ?.GetService<IConfiguration>()?["S3:PublicBaseUrl"] ?? "https://api.workarya.com";
+
+            if (raw.StartsWith("/"))
+            {
+                return s3Base.TrimEnd('/') + raw;
+            }
+
+            return s3Base.TrimEnd('/') + "/" + raw;
         }
     }
 }
