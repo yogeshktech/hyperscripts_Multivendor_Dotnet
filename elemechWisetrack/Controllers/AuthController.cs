@@ -550,6 +550,21 @@ namespace elemechWisetrack.Controllers
                 var refreshed = await _userManager.FindByEmailAsync(newEmail);
                 var token = await GenerateJSONWebToken(refreshed ?? user);
 
+                // Notify both inboxes. New email gets confirmation; old email gets
+                // security alert in case this change was not expected.
+                await _emailService.SendAsync(
+                    newEmail,
+                    "Email updated successfully",
+                    $"<p>Your account email has been updated successfully.</p><p>Old Email: <b>{currentEmail}</b></p><p>New Email: <b>{newEmail}</b></p>");
+
+                if (!string.Equals(currentEmail, newEmail, StringComparison.OrdinalIgnoreCase))
+                {
+                    await _emailService.SendAsync(
+                        currentEmail,
+                        "Your account email was changed",
+                        $"<p>Your account email was changed from <b>{currentEmail}</b> to <b>{newEmail}</b>.</p><p>If this was not you, please reset your password immediately.</p>");
+                }
+
                 return Ok(new
                 {
                     success = true,
