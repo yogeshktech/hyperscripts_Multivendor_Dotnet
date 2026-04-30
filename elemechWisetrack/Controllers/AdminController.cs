@@ -32,6 +32,7 @@ namespace elemechWisetrack.Controllers
             this._userManager = userManager;
             this._signInManager = signInManager;
             this._roleManager = roleManager;
+            this._configuration = configuration;
             _logger = logger;
             _emailService = emailService;
         }
@@ -169,10 +170,21 @@ namespace elemechWisetrack.Controllers
                 var vendor = await _userManager.FindByIdAsync(id);
                 if (vendor != null && !string.IsNullOrWhiteSpace(vendor.Email))
                 {
-                    await _emailService.SendAsync(
+                    var vendorName = $"{vendor.FirstName} {vendor.LastName}".Trim();
+                    if (string.IsNullOrWhiteSpace(vendorName))
+                    {
+                        vendorName = "Vendor";
+                    }
+
+                    var mailSent = await _emailService.SendAsync(
                         vendor.Email,
                         "Vendor account approved",
-                        $"<p>Hello {vendor.FirstName},</p><p>Your vendor account has been approved.</p>");
+                        $"<p>Hello {vendorName},</p><p>Your vendor account has been approved by super admin.</p><p>You can now log in and start managing your store.</p>");
+
+                    if (!mailSent)
+                    {
+                        _logger.LogWarning("Vendor approved but approval email was not sent to {VendorEmail}", vendor.Email);
+                    }
                 }
             }
 
