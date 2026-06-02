@@ -1252,26 +1252,6 @@
   },
   {
     "ContainingType": "elemechWisetrack.Controllers.EnquiryController",
-    "Method": "SubmitEnquiry",
-    "RelativePath": "api/enquiry",
-    "HttpMethod": "POST",
-    "IsController": true,
-    "Order": 0,
-    "Parameters": [],
-    "ReturnTypes": []
-  },
-  {
-    "ContainingType": "elemechWisetrack.Controllers.EnquiryController",
-    "Method": "GetAllEnquiries",
-    "RelativePath": "api/enquiry",
-    "HttpMethod": "GET",
-    "IsController": true,
-    "Order": 0,
-    "Parameters": [],
-    "ReturnTypes": []
-  },
-  {
-    "ContainingType": "elemechWisetrack.Controllers.EnquiryController",
     "Method": "GetEnquiryById",
     "RelativePath": "api/enquiry/{id}",
     "HttpMethod": "GET",
@@ -1300,6 +1280,26 @@
         "IsRequired": true
       }
     ],
+    "ReturnTypes": []
+  },
+  {
+    "ContainingType": "elemechWisetrack.Controllers.EnquiryController",
+    "Method": "GetAllEnquiries",
+    "RelativePath": "api/enquiry/all-enquery",
+    "HttpMethod": "GET",
+    "IsController": true,
+    "Order": 0,
+    "Parameters": [],
+    "ReturnTypes": []
+  },
+  {
+    "ContainingType": "elemechWisetrack.Controllers.EnquiryController",
+    "Method": "SubmitEnquiry",
+    "RelativePath": "api/enquiry/create-inquery",
+    "HttpMethod": "POST",
+    "IsController": true,
+    "Order": 0,
+    "Parameters": [],
     "ReturnTypes": []
   },
   {
