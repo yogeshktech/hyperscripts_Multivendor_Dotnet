@@ -18,6 +18,7 @@ namespace elemechWisetrack.Controllers
 
         /// <summary>Public "Talk with us" form submit (form-data).</summary>
         [HttpPost]
+        [Route("create-inquery")]
         [AllowAnonymous]
         [Consumes("multipart/form-data", "application/x-www-form-urlencoded")]
         public async Task<IActionResult> SubmitEnquiry()
@@ -42,6 +43,7 @@ namespace elemechWisetrack.Controllers
         }
 
         [HttpGet]
+        [Route("all-enquery")]
         [Authorize(Roles = "ADMIN,SUPERADMIN")]
         public async Task<IActionResult> GetAllEnquiries()
         {
