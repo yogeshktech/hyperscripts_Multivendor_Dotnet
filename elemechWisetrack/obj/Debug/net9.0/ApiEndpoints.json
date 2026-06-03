@@ -1268,38 +1268,6 @@
   },
   {
     "ContainingType": "elemechWisetrack.Controllers.EnquiryController",
-    "Method": "GetEnquiryById",
-    "RelativePath": "api/enquiry/{id}",
-    "HttpMethod": "GET",
-    "IsController": true,
-    "Order": 0,
-    "Parameters": [
-      {
-        "Name": "id",
-        "Type": "System.Guid",
-        "IsRequired": true
-      }
-    ],
-    "ReturnTypes": []
-  },
-  {
-    "ContainingType": "elemechWisetrack.Controllers.EnquiryController",
-    "Method": "DeleteEnquiry",
-    "RelativePath": "api/enquiry/{id}",
-    "HttpMethod": "DELETE",
-    "IsController": true,
-    "Order": 0,
-    "Parameters": [
-      {
-        "Name": "id",
-        "Type": "System.Guid",
-        "IsRequired": true
-      }
-    ],
-    "ReturnTypes": []
-  },
-  {
-    "ContainingType": "elemechWisetrack.Controllers.EnquiryController",
     "Method": "GetAllEnquiries",
     "RelativePath": "api/enquiry/all-enquery",
     "HttpMethod": "GET",
@@ -1316,6 +1284,38 @@
     "IsController": true,
     "Order": 0,
     "Parameters": [],
+    "ReturnTypes": []
+  },
+  {
+    "ContainingType": "elemechWisetrack.Controllers.EnquiryController",
+    "Method": "DeleteEnquiry",
+    "RelativePath": "api/enquiry/delete-enquiry/{id}",
+    "HttpMethod": "DELETE",
+    "IsController": true,
+    "Order": 0,
+    "Parameters": [
+      {
+        "Name": "id",
+        "Type": "System.Guid",
+        "IsRequired": true
+      }
+    ],
+    "ReturnTypes": []
+  },
+  {
+    "ContainingType": "elemechWisetrack.Controllers.EnquiryController",
+    "Method": "GetEnquiryById",
+    "RelativePath": "api/enquiry/get-by-id/{id}",
+    "HttpMethod": "GET",
+    "IsController": true,
+    "Order": 0,
+    "Parameters": [
+      {
+        "Name": "id",
+        "Type": "System.Guid",
+        "IsRequired": true
+      }
+    ],
     "ReturnTypes": []
   },
   {

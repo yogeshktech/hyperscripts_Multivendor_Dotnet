@@ -137,7 +137,7 @@ namespace elemechWisetrack.Models
     public class ProductSizes
     {
         public string Name { get; set; }
-        public string Description { get; set; }
+        public string? Description { get; set; }
         public bool IsActive { get; set; }
         public bool IsDeleted { get; set; }
     }

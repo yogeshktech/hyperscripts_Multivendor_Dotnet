@@ -2048,3 +2048,4 @@ D:\DotNet_Project_HyperScripts\Backend\hyperscripts_Multivendor_Dotnet\elemechWi
 D:\DotNet_Project_HyperScripts\Backend\hyperscripts_Multivendor_Dotnet\elemechWisetrack\obj\Debug\net9.0\elemechWisetrack.pdb
 D:\DotNet_Project_HyperScripts\Backend\hyperscripts_Multivendor_Dotnet\elemechWisetrack\obj\Debug\net9.0\elemechWisetrack.genruntimeconfig.cache
 D:\DotNet_Project_HyperScripts\Backend\hyperscripts_Multivendor_Dotnet\elemechWisetrack\obj\Debug\net9.0\ref\elemechWisetrack.dll
+D:\DotNet_Project_HyperScripts\Backend\hyperscripts_Multivendor_Dotnet\elemechWisetrack\obj\Debug\net9.0\staticwebassets.upToDateCheck.txt
