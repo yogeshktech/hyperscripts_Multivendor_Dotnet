@@ -2042,7 +2042,6 @@ D:\DotNet_Project_HyperScripts\Backend\hyperscripts_Multivendor_Dotnet\elemechWi
 D:\DotNet_Project_HyperScripts\Backend\hyperscripts_Multivendor_Dotnet\elemechWisetrack\obj\Debug\net9.0\staticwebassets.build.json.cache
 D:\DotNet_Project_HyperScripts\Backend\hyperscripts_Multivendor_Dotnet\elemechWisetrack\obj\Debug\net9.0\staticwebassets.development.json
 D:\DotNet_Project_HyperScripts\Backend\hyperscripts_Multivendor_Dotnet\elemechWisetrack\obj\Debug\net9.0\staticwebassets.build.endpoints.json
-D:\DotNet_Project_HyperScripts\Backend\hyperscripts_Multivendor_Dotnet\elemechWisetrack\obj\Debug\net9.0\staticwebassets.upToDateCheck.txt
 D:\DotNet_Project_HyperScripts\Backend\hyperscripts_Multivendor_Dotnet\elemechWisetrack\obj\Debug\net9.0\elemechW.351647CE.Up2Date
 D:\DotNet_Project_HyperScripts\Backend\hyperscripts_Multivendor_Dotnet\elemechWisetrack\obj\Debug\net9.0\elemechWisetrack.dll
 D:\DotNet_Project_HyperScripts\Backend\hyperscripts_Multivendor_Dotnet\elemechWisetrack\obj\Debug\net9.0\refint\elemechWisetrack.dll

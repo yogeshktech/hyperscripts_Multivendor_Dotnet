@@ -358,6 +358,10 @@ namespace elemechWisetrack.DataBaseLayer
 
                 decimal finalAmount = total - totalDiscount;
 
+                var shipping = await LoadShippingAddressSnapshotAsync(conn, transaction, userId, model.AddressId);
+                if (shipping == null)
+                    return new { success = false, message = "Invalid delivery address" };
+
                 // ============================
                 // 🔹 5. CREATE RAZORPAY ORDER
                 // ============================
@@ -384,9 +388,13 @@ namespace elemechWisetrack.DataBaseLayer
                 string insertOrder = @"
         INSERT INTO orders 
         (user_email, address_id, total_amount, discount_amount, final_amount,
-         payment_method, payment_status, order_status, razorpay_order_id, coupon_code)
+         payment_method, payment_status, order_status, razorpay_order_id, coupon_code,
+         shipping_full_name, shipping_phone_number, shipping_address_line1, shipping_address_line2,
+         shipping_city, shipping_state, shipping_country, shipping_postal_code, shipping_address_type)
         VALUES (@email, @address, @total, @discount, @final,
-                @method, @paymentStatus, @status, @razorpayId, @couponCode)
+                @method, @paymentStatus, @status, @razorpayId, @couponCode,
+                @shipName, @shipPhone, @shipLine1, @shipLine2,
+                @shipCity, @shipState, @shipCountry, @shipPostal, @shipType)
         RETURNING id";
 
                 Guid orderId;
@@ -404,6 +412,7 @@ namespace elemechWisetrack.DataBaseLayer
                     cmd.Parameters.AddWithValue("@status", "PLACED");
                     cmd.Parameters.AddWithValue("@razorpayId", (object?)razorpayOrderId ?? DBNull.Value);
                     cmd.Parameters.AddWithValue("@couponCode", (object?)appliedCoupon ?? DBNull.Value);
+                    AddShippingAddressParameters(cmd, shipping);
 
                     orderId = (Guid)await cmd.ExecuteScalarAsync();
                 }
@@ -578,15 +587,15 @@ namespace elemechWisetrack.DataBaseLayer
         o.order_status,
         o.created_at,
 
-        a.id,
-        a.full_name,
-        a.phone_number,
-        a.address_line1,
-        a.address_line2,
-        a.city,
-        a.state,
-        a.postal_code,
-        a.address_type,
+        o.address_id,
+        COALESCE(o.shipping_full_name, a.full_name),
+        COALESCE(o.shipping_phone_number, a.phone_number),
+        COALESCE(o.shipping_address_line1, a.address_line1),
+        COALESCE(o.shipping_address_line2, a.address_line2),
+        COALESCE(o.shipping_city, a.city),
+        COALESCE(o.shipping_state, a.state),
+        COALESCE(o.shipping_postal_code, a.postal_code),
+        COALESCE(o.shipping_address_type, a.address_type),
 
         oi.product_id,
         oi.quantity,
@@ -1093,12 +1102,17 @@ namespace elemechWisetrack.DataBaseLayer
 
                 // 🔹 3. Get Old Order Info
                 string orderQuery = @"
-        SELECT user_email, address_id
+        SELECT user_email, address_id,
+               shipping_full_name, shipping_phone_number,
+               shipping_address_line1, shipping_address_line2,
+               shipping_city, shipping_state, shipping_country,
+               shipping_postal_code, shipping_address_type
         FROM orders
         WHERE id = @orderId";
 
                 string userEmail;
-                Guid addressId;
+                Guid? addressId;
+                OrderShippingSnapshot? parentShipping;
 
                 using (var cmd = new NpgsqlCommand(orderQuery, conn, transaction))
                 {
@@ -1110,8 +1124,18 @@ namespace elemechWisetrack.DataBaseLayer
                         return new { success = false, message = "Order not found" };
 
                     userEmail = reader.GetString(0);
-                    addressId = reader.GetGuid(1);
+                    addressId = reader.IsDBNull(1) ? null : reader.GetGuid(1);
+                    parentShipping = ReadOrderShippingSnapshot(reader, 2);
                 }
+
+                if (parentShipping == null && addressId.HasValue)
+                {
+                    parentShipping = await LoadShippingAddressSnapshotByAddressIdAsync(
+                        conn, transaction, addressId.Value);
+                }
+
+                if (parentShipping == null)
+                    return new { success = false, message = "Delivery address not available for exchange order" };
 
                 // 🔹 4. Get Price of New Product
                 decimal price;
@@ -1130,8 +1154,12 @@ namespace elemechWisetrack.DataBaseLayer
                 // 🔹 5. Create New Order
                 string insertOrder = @"
         INSERT INTO orders
-        (user_email, address_id, total_amount, payment_method, payment_status, order_status)
-        VALUES (@email, @address, @amount, 'EXCHANGE', 'SUCCESS', 'PLACED')
+        (user_email, address_id, total_amount, payment_method, payment_status, order_status,
+         shipping_full_name, shipping_phone_number, shipping_address_line1, shipping_address_line2,
+         shipping_city, shipping_state, shipping_country, shipping_postal_code, shipping_address_type)
+        VALUES (@email, @address, @amount, 'EXCHANGE', 'SUCCESS', 'PLACED',
+                @shipName, @shipPhone, @shipLine1, @shipLine2,
+                @shipCity, @shipState, @shipCountry, @shipPostal, @shipType)
         RETURNING id";
 
                 Guid newOrderId;
@@ -1139,8 +1167,9 @@ namespace elemechWisetrack.DataBaseLayer
                 using (var cmd = new NpgsqlCommand(insertOrder, conn, transaction))
                 {
                     cmd.Parameters.AddWithValue("@email", userEmail);
-                    cmd.Parameters.AddWithValue("@address", addressId);
+                    cmd.Parameters.AddWithValue("@address", (object?)addressId ?? DBNull.Value);
                     cmd.Parameters.AddWithValue("@amount", price);
+                    AddShippingAddressParameters(cmd, parentShipping);
 
                     newOrderId = (Guid)await cmd.ExecuteScalarAsync();
                 }
@@ -1315,15 +1344,15 @@ SELECT
     o.order_status,
     o.created_at,
 
-    -- Address
-    a.id AS address_id,
-    a.full_name,
-    a.phone_number,
-    a.address_line1,
-    a.address_line2,
-    a.city,
-    a.state,
-    a.postal_code,
+    -- Address (snapshot preserved if user deletes saved address)
+    o.address_id AS address_id,
+    COALESCE(o.shipping_full_name, a.full_name) AS full_name,
+    COALESCE(o.shipping_phone_number, a.phone_number) AS phone_number,
+    COALESCE(o.shipping_address_line1, a.address_line1) AS address_line1,
+    COALESCE(o.shipping_address_line2, a.address_line2) AS address_line2,
+    COALESCE(o.shipping_city, a.city) AS city,
+    COALESCE(o.shipping_state, a.state) AS state,
+    COALESCE(o.shipping_postal_code, a.postal_code) AS postal_code,
 
     -- Items
     oi.product_id,
@@ -1356,15 +1385,15 @@ SELECT
     o.order_status,
     o.created_at,
 
-    -- Address
-    a.id AS address_id,
-    a.full_name,
-    a.phone_number,
-    a.address_line1,
-    a.address_line2,
-    a.city,
-    a.state,
-    a.postal_code,
+    -- Address (snapshot preserved if user deletes saved address)
+    o.address_id AS address_id,
+    COALESCE(o.shipping_full_name, a.full_name) AS full_name,
+    COALESCE(o.shipping_phone_number, a.phone_number) AS phone_number,
+    COALESCE(o.shipping_address_line1, a.address_line1) AS address_line1,
+    COALESCE(o.shipping_address_line2, a.address_line2) AS address_line2,
+    COALESCE(o.shipping_city, a.city) AS city,
+    COALESCE(o.shipping_state, a.state) AS state,
+    COALESCE(o.shipping_postal_code, a.postal_code) AS postal_code,
 
     -- Items
     oi.product_id,
@@ -1399,15 +1428,15 @@ SELECT
     o.order_status,
     o.created_at,
 
-    -- Address
-    a.id AS address_id,
-    a.full_name,
-    a.phone_number,
-    a.address_line1,
-    a.address_line2,
-    a.city,
-    a.state,
-    a.postal_code,
+    -- Address (snapshot preserved if user deletes saved address)
+    o.address_id AS address_id,
+    COALESCE(o.shipping_full_name, a.full_name) AS full_name,
+    COALESCE(o.shipping_phone_number, a.phone_number) AS phone_number,
+    COALESCE(o.shipping_address_line1, a.address_line1) AS address_line1,
+    COALESCE(o.shipping_address_line2, a.address_line2) AS address_line2,
+    COALESCE(o.shipping_city, a.city) AS city,
+    COALESCE(o.shipping_state, a.state) AS state,
+    COALESCE(o.shipping_postal_code, a.postal_code) AS postal_code,
 
     -- Items
     oi.product_id,
@@ -1669,8 +1698,14 @@ ORDER BY o.created_at DESC";
             o.payment_method, o.payment_status, o.order_status,
             o.coupon_code, o.created_at,
             o.razorpay_order_id, o.razorpay_payment_id, o.razorpay_signature,
-            a.id, a.full_name, a.phone_number,
-            a.address_line1, a.address_line2, a.city, a.state, a.postal_code
+            o.address_id,
+            COALESCE(o.shipping_full_name, a.full_name),
+            COALESCE(o.shipping_phone_number, a.phone_number),
+            COALESCE(o.shipping_address_line1, a.address_line1),
+            COALESCE(o.shipping_address_line2, a.address_line2),
+            COALESCE(o.shipping_city, a.city),
+            COALESCE(o.shipping_state, a.state),
+            COALESCE(o.shipping_postal_code, a.postal_code)
         FROM orders o
         LEFT JOIN address_details a ON a.id = o.address_id
         WHERE o.id = @orderId", conn))   // ✅ removed email filter
@@ -1758,6 +1793,119 @@ ORDER BY o.created_at DESC";
                 success = true,
                 order
             };
+        }
+
+        private sealed class OrderShippingSnapshot
+        {
+            public string FullName { get; init; } = "";
+            public string? PhoneNumber { get; init; }
+            public string AddressLine1 { get; init; } = "";
+            public string? AddressLine2 { get; init; }
+            public string City { get; init; } = "";
+            public string State { get; init; } = "";
+            public string Country { get; init; } = "India";
+            public string PostalCode { get; init; } = "";
+            public string? AddressType { get; init; }
+        }
+
+        private static async Task<OrderShippingSnapshot?> LoadShippingAddressSnapshotAsync(
+            NpgsqlConnection conn,
+            NpgsqlTransaction transaction,
+            Guid userId,
+            Guid addressId)
+        {
+            const string sql = @"
+SELECT full_name, phone_number, address_line1, address_line2,
+       city, state, country, postal_code, address_type
+FROM address_details
+WHERE id = @addressId AND user_id = @userId
+LIMIT 1";
+
+            using var cmd = new NpgsqlCommand(sql, conn, transaction);
+            cmd.Parameters.AddWithValue("@addressId", addressId);
+            cmd.Parameters.AddWithValue("@userId", userId);
+
+            using var reader = await cmd.ExecuteReaderAsync();
+            if (!await reader.ReadAsync())
+                return null;
+
+            return MapAddressRowToShippingSnapshot(reader);
+        }
+
+        private static async Task<OrderShippingSnapshot?> LoadShippingAddressSnapshotByAddressIdAsync(
+            NpgsqlConnection conn,
+            NpgsqlTransaction? transaction,
+            Guid addressId)
+        {
+            const string sql = @"
+SELECT full_name, phone_number, address_line1, address_line2,
+       city, state, country, postal_code, address_type
+FROM address_details
+WHERE id = @addressId
+LIMIT 1";
+
+            using var cmd = transaction == null
+                ? new NpgsqlCommand(sql, conn)
+                : new NpgsqlCommand(sql, conn, transaction);
+            cmd.Parameters.AddWithValue("@addressId", addressId);
+
+            using var reader = await cmd.ExecuteReaderAsync();
+            if (!await reader.ReadAsync())
+                return null;
+
+            return MapAddressRowToShippingSnapshot(reader);
+        }
+
+        private static OrderShippingSnapshot MapAddressRowToShippingSnapshot(NpgsqlDataReader reader)
+        {
+            return new OrderShippingSnapshot
+            {
+                FullName = reader.GetString(0),
+                PhoneNumber = reader.IsDBNull(1) ? null : reader.GetString(1),
+                AddressLine1 = reader.GetString(2),
+                AddressLine2 = reader.IsDBNull(3) ? null : reader.GetString(3),
+                City = reader.GetString(4),
+                State = reader.GetString(5),
+                Country = reader.IsDBNull(6) ? "India" : reader.GetString(6),
+                PostalCode = reader.GetString(7),
+                AddressType = reader.IsDBNull(8) ? null : reader.GetString(8)
+            };
+        }
+
+        private static OrderShippingSnapshot? ReadOrderShippingSnapshot(NpgsqlDataReader reader, int nameOrdinal)
+        {
+            if (reader.IsDBNull(nameOrdinal))
+                return null;
+
+            var fullName = reader.GetString(nameOrdinal);
+            if (string.IsNullOrWhiteSpace(fullName))
+                return null;
+
+            return new OrderShippingSnapshot
+            {
+                FullName = fullName,
+                PhoneNumber = reader.IsDBNull(nameOrdinal + 1) ? null : reader.GetString(nameOrdinal + 1),
+                AddressLine1 = reader.IsDBNull(nameOrdinal + 2) ? "" : reader.GetString(nameOrdinal + 2),
+                AddressLine2 = reader.IsDBNull(nameOrdinal + 3) ? null : reader.GetString(nameOrdinal + 3),
+                City = reader.IsDBNull(nameOrdinal + 4) ? "" : reader.GetString(nameOrdinal + 4),
+                State = reader.IsDBNull(nameOrdinal + 5) ? "" : reader.GetString(nameOrdinal + 5),
+                Country = reader.IsDBNull(nameOrdinal + 6) ? "India" : reader.GetString(nameOrdinal + 6),
+                PostalCode = reader.IsDBNull(nameOrdinal + 7) ? "" : reader.GetString(nameOrdinal + 7),
+                AddressType = reader.IsDBNull(nameOrdinal + 8) ? null : reader.GetString(nameOrdinal + 8)
+            };
+        }
+
+        private static void AddShippingAddressParameters(NpgsqlCommand cmd, OrderShippingSnapshot shipping)
+        {
+            cmd.Parameters.AddWithValue("@shipName", shipping.FullName);
+            cmd.Parameters.AddWithValue("@shipPhone", (object?)shipping.PhoneNumber ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("@shipLine1", shipping.AddressLine1);
+            cmd.Parameters.AddWithValue("@shipLine2", (object?)shipping.AddressLine2 ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("@shipCity", shipping.City);
+            cmd.Parameters.AddWithValue("@shipState", shipping.State);
+            cmd.Parameters.AddWithValue("@shipCountry", shipping.Country ?? "India");
+            cmd.Parameters.AddWithValue("@shipPostal", shipping.PostalCode);
+            cmd.Parameters.AddWithValue("@shipType", (object?)shipping.AddressType ?? DBNull.Value);
         }
     }
 }
