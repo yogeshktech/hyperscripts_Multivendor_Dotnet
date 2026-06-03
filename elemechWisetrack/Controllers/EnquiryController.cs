@@ -51,7 +51,8 @@ namespace elemechWisetrack.Controllers
             return Ok(result);
         }
 
-        [HttpGet("{id:guid}")]
+        [HttpGet]
+        [Route("get-by-id/{id:guid}")]
         [Authorize(Roles = "ADMIN,SUPERADMIN")]
         public async Task<IActionResult> GetEnquiryById(Guid id)
         {
@@ -59,7 +60,8 @@ namespace elemechWisetrack.Controllers
             return Ok(result);
         }
 
-        [HttpDelete("{id:guid}")]
+        [HttpDelete]
+        [Route("delete-enquiry/{id:guid}")]
         [Authorize(Roles = "ADMIN,SUPERADMIN")]
         public async Task<IActionResult> DeleteEnquiry(Guid id)
         {
