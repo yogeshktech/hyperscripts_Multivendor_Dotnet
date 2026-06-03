@@ -10,6 +10,8 @@ namespace elemechWisetrack.Models
         public int Quantity { get; set; }
         [JsonPropertyName("price")]
         public decimal Price { get; set; }
+        [JsonPropertyName("discountPrice")]
+        public decimal DiscountPrice { get; set; }
     }
 
     public class UpdateCartModel
@@ -34,6 +36,7 @@ namespace elemechWisetrack.Models
         public decimal CurrentPrice { get; set; }
         public decimal Total { get; set; }
         public decimal Discount { get; set; } = 0;
+        public decimal DiscountPrice { get; set; }
     }
 
     public class CouponModel

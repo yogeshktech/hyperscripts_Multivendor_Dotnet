@@ -109,24 +109,28 @@ namespace elemechWisetrack.DataBaseLayer
             if (model.Quantity < 1)
                 return new { success = false, message = "Quantity must be at least 1." };
 
-            // --- Stock / availability (int/numeric/smallint-safe reads) ---
             const string productSql = @"
-                SELECT
-                    p.stockquantity,
-                    COALESCE(p.trackinventory, TRUE),
-                    p.isdeleted,
-                    p.price
-                FROM products p
-                WHERE p.id = @pid";
+        SELECT
+            p.stockquantity,
+            COALESCE(p.trackinventory, TRUE),
+            p.isdeleted,
+            p.price,
+            COALESCE(p.discountprice, 0)
+        FROM products p
+        WHERE p.id = @pid";
 
             int stock = 0;
             bool track = true;
             bool deleted;
             decimal currentPrice = 0m;
+            decimal currentDiscountPrice = 0m;
+
             using (var pCmd = new NpgsqlCommand(productSql, conn))
             {
                 pCmd.Parameters.AddWithValue("@pid", model.ProductId);
+
                 using var r = await pCmd.ExecuteReaderAsync();
+
                 if (!await r.ReadAsync())
                     return new { success = false, message = "Product not found." };
 
@@ -136,38 +140,53 @@ namespace elemechWisetrack.DataBaseLayer
                     stock = Convert.ToInt32(Convert.ToDecimal(raw));
                 }
 
-                if (!r.IsDBNull(1))
-                    track = Convert.ToBoolean(r.GetValue(1));
-                else
-                    track = true;
+                track = r.IsDBNull(1)
+                    ? true
+                    : Convert.ToBoolean(r.GetValue(1));
 
-                deleted = !r.IsDBNull(2) && Convert.ToBoolean(r.GetValue(2));
+                deleted = !r.IsDBNull(2)
+                    && Convert.ToBoolean(r.GetValue(2));
 
                 if (!r.IsDBNull(3))
                     currentPrice = Convert.ToDecimal(r.GetValue(3));
+
+                if (!r.IsDBNull(4))
+                    currentDiscountPrice = Convert.ToDecimal(r.GetValue(4));
             }
 
             if (deleted)
-                return new { success = false, message = "This product is no longer available." };
+                return new
+                {
+                    success = false,
+                    message = "This product is no longer available."
+                };
 
             int inCart = 0;
+
             const string inCartSql = @"
-                SELECT COALESCE(quantity, 0) FROM cart_items
-                WHERE cart_id = @cid AND product_id = @pid
-                LIMIT 1";
+        SELECT COALESCE(quantity, 0)
+        FROM cart_items
+        WHERE cart_id = @cid
+        AND product_id = @pid
+        LIMIT 1";
+
             using (var cCmd = new NpgsqlCommand(inCartSql, conn))
             {
                 cCmd.Parameters.AddWithValue("@cid", cartId);
                 cCmd.Parameters.AddWithValue("@pid", model.ProductId);
+
                 var existing = await cCmd.ExecuteScalarAsync();
+
                 if (existing != null && existing != DBNull.Value)
                     inCart = Convert.ToInt32(Convert.ToDecimal(existing));
             }
 
             var newTotal = inCart + model.Quantity;
+
             if (track && newTotal > stock)
             {
                 var left = Math.Max(0, stock - inCart);
+
                 return new
                 {
                     success = false,
@@ -177,17 +196,40 @@ namespace elemechWisetrack.DataBaseLayer
                 };
             }
 
-            var effectivePrice = currentPrice > 0 ? currentPrice : model.Price;
+            var effectivePrice =
+                currentPrice > 0
+                    ? currentPrice
+                    : model.Price;
+
+            var effectiveDiscountPrice =
+                currentDiscountPrice > 0
+                    ? currentDiscountPrice
+                    : model.DiscountPrice;
+
             if (effectivePrice <= 0)
-                return new { success = false, message = "Invalid product price." };
+            {
+                return new
+                {
+                    success = false,
+                    message = "Invalid product price."
+                };
+            }
 
             const string updateSql = @"
-                UPDATE cart_items
-                SET quantity = quantity + @quantity, price = @price, updated_at = CURRENT_TIMESTAMP
-                WHERE cart_id = @cart_id AND product_id = @product_id";
+        UPDATE cart_items
+        SET
+            quantity = quantity + @quantity,
+            price = @price,
+            discountprice = @discountprice,
+            updated_at = CURRENT_TIMESTAMP
+        WHERE cart_id = @cart_id
+        AND product_id = @product_id";
+
             using var updateCmd = new NpgsqlCommand(updateSql, conn);
+
             updateCmd.Parameters.AddWithValue("@quantity", model.Quantity);
             updateCmd.Parameters.AddWithValue("@price", effectivePrice);
+            updateCmd.Parameters.AddWithValue("@discountprice", effectiveDiscountPrice);
             updateCmd.Parameters.AddWithValue("@cart_id", cartId);
             updateCmd.Parameters.AddWithValue("@product_id", model.ProductId);
 
@@ -196,233 +238,40 @@ namespace elemechWisetrack.DataBaseLayer
             if (updatedRows == 0)
             {
                 const string insertSql = @"
-                    INSERT INTO cart_items (cart_id, product_id, quantity, price)
-                    VALUES (@cart_id, @product_id, @quantity, @price)";
+            INSERT INTO cart_items
+            (
+                cart_id,
+                product_id,
+                quantity,
+                price,
+                discountprice
+            )
+            VALUES
+            (
+                @cart_id,
+                @product_id,
+                @quantity,
+                @price,
+                @discountprice
+            )";
+
                 using var insertCmd = new NpgsqlCommand(insertSql, conn);
+
                 insertCmd.Parameters.AddWithValue("@cart_id", cartId);
                 insertCmd.Parameters.AddWithValue("@product_id", model.ProductId);
                 insertCmd.Parameters.AddWithValue("@quantity", model.Quantity);
                 insertCmd.Parameters.AddWithValue("@price", effectivePrice);
+                insertCmd.Parameters.AddWithValue("@discountprice", effectiveDiscountPrice);
+
                 await insertCmd.ExecuteNonQueryAsync();
             }
 
-            return new { success = true, message = "Item added to cart successfully" };
+            return new
+            {
+                success = true,
+                message = "Item added to cart successfully"
+            };
         }
-        //    public async Task<object> GetCart(string email, string ip)
-        //    {
-        //        using var conn = new NpgsqlConnection(DbConnection);
-        //        await conn.OpenAsync();
-
-        //        var userId = await GetUserId(email, conn);
-
-        //        Guid? userCartId = null;
-        //        Guid? guestCartId = null;
-
-        //        var guestGuid = ConvertIpToGuid(ip);
-
-        //        // ============================
-        //        // STEP 1: GET GUEST CART
-        //        // ============================
-        //        string guestQuery = @"SELECT id FROM carts WHERE guest_id = @guest_id LIMIT 1";
-        //        using (var guestCmd = new NpgsqlCommand(guestQuery, conn))
-        //        {
-        //            guestCmd.Parameters.AddWithValue("@guest_id", guestGuid);
-        //            var result = await guestCmd.ExecuteScalarAsync();
-        //            if (result != null)
-        //                guestCartId = (Guid)result;
-        //        }
-
-        //        // ============================
-        //        // STEP 2: USER CART + MERGE
-        //        // ============================
-        //        if (userId != null)
-        //        {
-        //            userCartId = await GetOrCreateCart(userId, ip, conn);
-
-        //            if (guestCartId != null)
-        //            {
-        //                string mergeQuery = @"
-        //        INSERT INTO cart_items (cart_id, product_id, quantity, price)
-        //        SELECT @userCartId, product_id, quantity, price
-        //        FROM cart_items
-        //        WHERE cart_id = @guestCartId
-        //        ON CONFLICT (cart_id, product_id)
-        //        DO UPDATE SET 
-        //            quantity = cart_items.quantity + EXCLUDED.quantity,
-        //            updated_at = CURRENT_TIMESTAMP";
-
-        //                using var mergeCmd = new NpgsqlCommand(mergeQuery, conn);
-        //                mergeCmd.Parameters.AddWithValue("@userCartId", userCartId);
-        //                mergeCmd.Parameters.AddWithValue("@guestCartId", guestCartId);
-        //                await mergeCmd.ExecuteNonQueryAsync();
-
-        //                string deleteQuery = @"DELETE FROM carts WHERE id = @guestCartId";
-        //                using var deleteCmd = new NpgsqlCommand(deleteQuery, conn);
-        //                deleteCmd.Parameters.AddWithValue("@guestCartId", guestCartId);
-        //                await deleteCmd.ExecuteNonQueryAsync();
-        //            }
-        //        }
-
-        //        // ============================
-        //        // STEP 3: FINAL CART ID
-        //        // ============================
-        //        Guid finalCartId;
-
-        //        if (userId != null)
-        //            finalCartId = userCartId.Value;
-        //        else if (guestCartId != null)
-        //            finalCartId = guestCartId.Value;
-        //        else
-        //            finalCartId = await GetOrCreateCart(null, ip, conn);
-
-        //        // ============================
-        //        // STEP 4: FETCH CART ITEMS
-        //        // ============================
-        //        string query = @"
-        //SELECT ci.product_id, ci.quantity, ci.price,
-        //       p.name, p.mainimage, p.price
-        //FROM cart_items ci
-        //JOIN products p ON p.id = ci.product_id
-        //WHERE ci.cart_id = @cart_id";
-
-        //        using var cmd = new NpgsqlCommand(query, conn);
-        //        cmd.Parameters.AddWithValue("@cart_id", finalCartId);
-
-        //        using var reader = await cmd.ExecuteReaderAsync();
-
-        //        var list = new List<CartResponseModel>();
-        //        decimal subTotal = 0;
-
-        //        while (await reader.ReadAsync())
-        //        {
-        //            var quantity = reader.GetInt32(1);
-        //            var price = reader.GetDecimal(2);
-
-        //            var total = quantity * price;
-        //            subTotal += total;
-
-        //            list.Add(new CartResponseModel
-        //            {
-        //                ProductId = reader.GetGuid(0),
-        //                Quantity = quantity,
-        //                Price = price,
-        //                ProductName = reader.GetString(3),
-        //                ProductImage = reader.IsDBNull(4) ? null : reader.GetString(4),
-        //                CurrentPrice = reader.GetDecimal(5),
-        //                Total = total,
-        //                Discount = 0
-        //            });
-        //        }
-
-        //        await reader.CloseAsync();
-
-        //        // ============================
-        //        // STEP 5: FETCH ALL COUPONS
-        //        // ============================
-        //        decimal totalDiscount = 0;
-
-        //        if (!string.IsNullOrEmpty(email) && list.Count > 0)
-        //        {
-        //            var productIds = list.Select(x => x.ProductId).ToArray();
-
-        //            string couponQuery = @"
-        //    SELECT cu.product_id,
-        //           c.discount_type,
-        //           c.discount_value,
-        //           c.min_order_amount,
-        //           c.max_discount_amount
-        //    FROM coupon_usage cu
-        //    JOIN coupons c ON c.id = cu.coupon_id
-        //    WHERE cu.user_email = @user_email
-        //    AND cu.product_id = ANY(@product_ids)
-        //    AND c.is_active = TRUE
-        //    AND c.start_date <= NOW()
-        //    AND c.end_date >= NOW()";
-
-        //            using var couponCmd = new NpgsqlCommand(couponQuery, conn);
-        //            couponCmd.Parameters.AddWithValue("@user_email", email);
-        //            couponCmd.Parameters.AddWithValue("@product_ids", productIds);
-
-        //            using var couponReader = await couponCmd.ExecuteReaderAsync();
-
-        //            var couponMap = new Dictionary<Guid, List<CouponModel>>();
-
-        //            while (await couponReader.ReadAsync())
-        //            {
-        //                var productId = couponReader.GetGuid(0);
-
-        //                var coupon = new CouponModel
-        //                {
-        //                    DiscountType = couponReader["discount_type"]?.ToString(),
-        //                    DiscountValue = Convert.ToDecimal(couponReader["discount_value"]),
-        //                    MinOrderAmount = Convert.ToDecimal(couponReader["min_order_amount"]),
-        //                    MaxDiscountAmount = couponReader["max_discount_amount"] == DBNull.Value
-        //                        ? (decimal?)null
-        //                        : Convert.ToDecimal(couponReader["max_discount_amount"])
-        //                };
-
-        //                if (!couponMap.ContainsKey(productId))
-        //                    couponMap[productId] = new List<CouponModel>();
-
-        //                couponMap[productId].Add(coupon);
-        //            }
-
-        //            await couponReader.CloseAsync();
-
-        //            // ============================
-        //            // APPLY BEST COUPON PER PRODUCT
-        //            // ============================
-        //            foreach (var item in list)
-        //            {
-        //                if (!couponMap.ContainsKey(item.ProductId))
-        //                    continue;
-
-        //                decimal bestDiscount = 0;
-
-        //                foreach (var coupon in couponMap[item.ProductId])
-        //                {
-        //                    if (item.Total < coupon.MinOrderAmount)
-        //                        continue;
-
-        //                    decimal tempDiscount = 0;
-
-        //                    if (coupon.DiscountType == "percentage")
-        //                    {
-        //                        tempDiscount = (item.Total * coupon.DiscountValue) / 100;
-        //                    }
-        //                    else if (coupon.DiscountType == "fixed")
-        //                    {
-        //                        tempDiscount = coupon.DiscountValue;
-        //                    }
-
-        //                    if (coupon.MaxDiscountAmount.HasValue &&
-        //                        tempDiscount > coupon.MaxDiscountAmount.Value)
-        //                    {
-        //                        tempDiscount = coupon.MaxDiscountAmount.Value;
-        //                    }
-
-        //                    if (tempDiscount > bestDiscount)
-        //                        bestDiscount = tempDiscount;
-        //                }
-
-        //                item.Discount = bestDiscount;
-        //                totalDiscount += bestDiscount;
-        //            }
-        //        }
-
-        //        // ============================
-        //        // FINAL TOTAL
-        //        // ============================
-        //        decimal finalTotal = subTotal - totalDiscount;
-
-        //        return new
-        //        {
-        //            Items = list,
-        //            SubTotal = subTotal,
-        //            Discount = totalDiscount,
-        //            FinalTotal = finalTotal
-        //        };
-        //    }
 
         public async Task<object> GetCart(string email, string ip, string couponCode)
         {
@@ -440,10 +289,13 @@ namespace elemechWisetrack.DataBaseLayer
             // STEP 1: GET GUEST CART
             // ============================
             string guestQuery = @"SELECT id FROM carts WHERE guest_id = @guest_id LIMIT 1";
+
             using (var guestCmd = new NpgsqlCommand(guestQuery, conn))
             {
                 guestCmd.Parameters.AddWithValue("@guest_id", guestGuid);
+
                 var result = await guestCmd.ExecuteScalarAsync();
+
                 if (result != null)
                     guestCartId = (Guid)result;
             }
@@ -458,23 +310,40 @@ namespace elemechWisetrack.DataBaseLayer
                 if (guestCartId != null)
                 {
                     string mergeQuery = @"
-            INSERT INTO cart_items (cart_id, product_id, quantity, price)
-            SELECT @userCartId, product_id, quantity, price
+            INSERT INTO cart_items
+            (
+                cart_id,
+                product_id,
+                quantity,
+                price,
+                discountprice
+            )
+            SELECT
+                @userCartId,
+                product_id,
+                quantity,
+                price,
+                discountprice
             FROM cart_items
             WHERE cart_id = @guestCartId
             ON CONFLICT (cart_id, product_id)
-            DO UPDATE SET 
+            DO UPDATE SET
                 quantity = cart_items.quantity + EXCLUDED.quantity,
                 updated_at = CURRENT_TIMESTAMP";
 
                     using var mergeCmd = new NpgsqlCommand(mergeQuery, conn);
+
                     mergeCmd.Parameters.AddWithValue("@userCartId", userCartId);
                     mergeCmd.Parameters.AddWithValue("@guestCartId", guestCartId);
+
                     await mergeCmd.ExecuteNonQueryAsync();
 
                     string deleteQuery = @"DELETE FROM carts WHERE id = @guestCartId";
+
                     using var deleteCmd = new NpgsqlCommand(deleteQuery, conn);
+
                     deleteCmd.Parameters.AddWithValue("@guestCartId", guestCartId);
+
                     await deleteCmd.ExecuteNonQueryAsync();
                 }
             }
@@ -495,47 +364,78 @@ namespace elemechWisetrack.DataBaseLayer
             // STEP 4: FETCH CART ITEMS
             // ============================
             string query = @"
-    SELECT ci.product_id, ci.quantity, ci.price,
-           p.name, p.mainimage, p.price
+    SELECT
+        ci.product_id,
+        ci.quantity,
+        ci.price,
+        COALESCE(ci.discountprice,0),
+        p.name,
+        p.mainimage,
+        p.price
     FROM cart_items ci
     JOIN products p ON p.id = ci.product_id
     WHERE ci.cart_id = @cart_id";
 
             using var cmd = new NpgsqlCommand(query, conn);
+
             cmd.Parameters.AddWithValue("@cart_id", finalCartId);
 
             using var reader = await cmd.ExecuteReaderAsync();
 
             var list = new List<CartResponseModel>();
+
             decimal subTotal = 0;
 
             while (await reader.ReadAsync())
             {
                 var quantity = reader.GetInt32(1);
+
                 var price = reader.GetDecimal(2);
 
-                var total = quantity * price;
+                var discountPrice = reader.GetDecimal(3);
+
+                var sellingPrice =
+                    discountPrice > 0
+                        ? discountPrice
+                        : price;
+
+                var total = quantity * sellingPrice;
+
                 subTotal += total;
 
                 list.Add(new CartResponseModel
                 {
                     ProductId = reader.GetGuid(0),
+
                     Quantity = quantity,
+
                     Price = price,
-                    ProductName = reader.GetString(3),
-                    ProductImage = reader.IsDBNull(4) ? null : reader.GetString(4),
-                    CurrentPrice = reader.GetDecimal(5),
+
+                    DiscountPrice = discountPrice,
+
+                    ProductName = reader.GetString(4),
+
+                    ProductImage = reader.IsDBNull(5)
+                        ? null
+                        : reader.GetString(5),
+
+                    CurrentPrice = reader.GetDecimal(6),
+
                     Total = total,
-                    Discount = 0
+
+                    Discount = discountPrice > 0
+                        ? (price - discountPrice) * quantity
+                        : 0
                 });
             }
 
             await reader.CloseAsync();
 
             // ============================
-            // STEP 5: APPLY COUPON FROM PARAM
+            // STEP 5: APPLY COUPON
             // ============================
             decimal discount = 0;
+
             string appliedCoupon = null;
 
             if (!string.IsNullOrEmpty(couponCode))
@@ -549,17 +449,24 @@ namespace elemechWisetrack.DataBaseLayer
         AND end_date >= NOW()";
 
                 using var couponCmd = new NpgsqlCommand(couponQuery, conn);
+
                 couponCmd.Parameters.AddWithValue("@code", couponCode);
 
                 using var couponReader = await couponCmd.ExecuteReaderAsync();
 
                 if (await couponReader.ReadAsync())
                 {
-                    var discountType = couponReader["discount_type"]?.ToString();
-                    var discountValue = Convert.ToDecimal(couponReader["discount_value"]);
-                    var minOrder = Convert.ToDecimal(couponReader["min_order_amount"]);
+                    var discountType =
+                        couponReader["discount_type"]?.ToString();
 
-                    decimal? maxDiscount = couponReader["max_discount_amount"] == DBNull.Value
+                    var discountValue =
+                        Convert.ToDecimal(couponReader["discount_value"]);
+
+                    var minOrder =
+                        Convert.ToDecimal(couponReader["min_order_amount"]);
+
+                    decimal? maxDiscount =
+                        couponReader["max_discount_amount"] == DBNull.Value
                         ? (decimal?)null
                         : Convert.ToDecimal(couponReader["max_discount_amount"]);
 
@@ -570,8 +477,11 @@ namespace elemechWisetrack.DataBaseLayer
                         else if (discountType == "fixed")
                             discount = discountValue;
 
-                        if (maxDiscount.HasValue && discount > maxDiscount.Value)
+                        if (maxDiscount.HasValue &&
+                            discount > maxDiscount.Value)
+                        {
                             discount = maxDiscount.Value;
+                        }
 
                         appliedCoupon = couponCode;
                     }

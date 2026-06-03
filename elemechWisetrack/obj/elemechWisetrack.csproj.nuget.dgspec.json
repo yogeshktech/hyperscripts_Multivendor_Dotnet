@@ -1,17 +1,17 @@
 {
   "format": 1,
   "restore": {
-    "C:\\xampp\\htdocs\\hypercompanyfrontend\\new\\multivedor_backend\\elemechWisetrack\\elemechWisetrack.csproj": {}
+    "D:\\DotNet_Project_HyperScripts\\Backend\\hyperscripts_Multivendor_Dotnet\\elemechWisetrack\\elemechWisetrack.csproj": {}
   },
   "projects": {
-    "C:\\xampp\\htdocs\\hypercompanyfrontend\\new\\multivedor_backend\\elemechWisetrack\\elemechWisetrack.csproj": {
+    "D:\\DotNet_Project_HyperScripts\\Backend\\hyperscripts_Multivendor_Dotnet\\elemechWisetrack\\elemechWisetrack.csproj": {
       "version": "1.0.0",
       "restore": {
-        "projectUniqueName": "C:\\xampp\\htdocs\\hypercompanyfrontend\\new\\multivedor_backend\\elemechWisetrack\\elemechWisetrack.csproj",
+        "projectUniqueName": "D:\\DotNet_Project_HyperScripts\\Backend\\hyperscripts_Multivendor_Dotnet\\elemechWisetrack\\elemechWisetrack.csproj",
         "projectName": "elemechWisetrack",
-        "projectPath": "C:\\xampp\\htdocs\\hypercompanyfrontend\\new\\multivedor_backend\\elemechWisetrack\\elemechWisetrack.csproj",
+        "projectPath": "D:\\DotNet_Project_HyperScripts\\Backend\\hyperscripts_Multivendor_Dotnet\\elemechWisetrack\\elemechWisetrack.csproj",
         "packagesPath": "C:\\Users\\yoges\\.nuget\\packages\\",
-        "outputPath": "C:\\xampp\\htdocs\\hypercompanyfrontend\\new\\multivedor_backend\\elemechWisetrack\\obj\\",
+        "outputPath": "D:\\DotNet_Project_HyperScripts\\Backend\\hyperscripts_Multivendor_Dotnet\\elemechWisetrack\\obj\\",
         "projectStyle": "PackageReference",
         "fallbackFolders": [
           "C:\\Program Files (x86)\\Microsoft Visual Studio\\Shared\\NuGetPackages"
