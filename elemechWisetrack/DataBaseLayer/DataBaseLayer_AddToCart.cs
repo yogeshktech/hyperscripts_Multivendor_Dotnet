@@ -10,7 +10,8 @@ namespace elemechWisetrack.DataBaseLayer
         Task<object> UpdateCart(string email, string ip, UpdateCartModel model);
         Task<object> RemoveItem(string email, string ip, Guid productId);
         Task<object> ClearCart(string email, string ip);
-        Task<object> UpdateCartQuantity(string email, UpdateCartQuantityModel model);
+        //Task<object> UpdateCartQuantity(string email, UpdateCartQuantityModel model);
+        Task<object> UpdateCartQuantity(string email,string ip,UpdateCartQuantityModel model);
     }
 
     public partial interface IDataBaseLayer : IDataBaseLayer_AddToCart { }
@@ -576,7 +577,10 @@ namespace elemechWisetrack.DataBaseLayer
             return new { Success = true };
         }
 
-        public async Task<object> UpdateCartQuantity(string email, UpdateCartQuantityModel model)
+        public async Task<object> UpdateCartQuantity(
+     string email,
+     string ip,
+     UpdateCartQuantityModel model)
         {
             using var conn = new NpgsqlConnection(DbConnection);
             await conn.OpenAsync();
@@ -585,52 +589,17 @@ namespace elemechWisetrack.DataBaseLayer
 
             try
             {
-                // 🔹 1. Get UserId
-                string getUser = @"SELECT ""Id"" FROM ""AspNetUsers"" WHERE ""Email""=@email LIMIT 1";
+                // ✅ Login + Guest User Support
+                var userId = await GetUserId(email, conn);
 
-                Guid userId;
+                var cartId = await GetOrCreateCart(userId, ip, conn);
 
-                using (var cmd = new NpgsqlCommand(getUser, conn, transaction))
-                {
-                    cmd.Parameters.AddWithValue("@email", email);
-                    var result = await cmd.ExecuteScalarAsync();
-
-                    if (result == null)
-                        return new { success = false, message = "User not found" };
-
-                    userId = Guid.Parse(result.ToString());
-                }
-
-                // 🔹 2. Get Cart Id
-                string getCart = @"SELECT id FROM carts WHERE user_id=@uid LIMIT 1";
-
-                Guid cartId;
-
-                using (var cmd = new NpgsqlCommand(getCart, conn, transaction))
-                {
-                    cmd.Parameters.AddWithValue("@uid", userId);
-                    var result = await cmd.ExecuteScalarAsync();
-
-                    if (result == null)
-                    {
-                        // create cart if not exists
-                        string createCart = @"INSERT INTO carts(user_id) VALUES(@uid) RETURNING id";
-
-                        using var createCmd = new NpgsqlCommand(createCart, conn, transaction);
-                        createCmd.Parameters.AddWithValue("@uid", userId);
-
-                        cartId = (Guid)await createCmd.ExecuteScalarAsync();
-                    }
-                    else
-                    {
-                        cartId = (Guid)result;
-                    }
-                }
-
-                // 🔹 3. Check if item exists
+                // 🔹 Check Item
                 string checkItem = @"
-        SELECT id, quantity FROM cart_items
-        WHERE cart_id=@cartId AND product_id=@pid";
+        SELECT id, quantity
+        FROM cart_items
+        WHERE cart_id=@cartId
+        AND product_id=@pid";
 
                 Guid itemId = Guid.Empty;
                 int qty = 0;
@@ -649,31 +618,48 @@ namespace elemechWisetrack.DataBaseLayer
                     }
                 }
 
-                // 🔥 4. HANDLE ACTION
-
+                // ============================
+                // ADD
+                // ============================
                 if (model.Action == "ADD")
                 {
                     int onHand = 0;
                     bool trackInv = true;
+
                     using (var stockCmd = new NpgsqlCommand(@"
-                        SELECT COALESCE(p.stockquantity, 0), COALESCE(p.trackinventory, TRUE)
-                        FROM products p WHERE p.id = @pid", conn, transaction))
+                SELECT
+                    COALESCE(stockquantity,0),
+                    COALESCE(trackinventory,TRUE)
+                FROM products
+                WHERE id=@pid", conn, transaction))
                     {
                         stockCmd.Parameters.AddWithValue("@pid", model.ProductId);
+
                         using var sr = await stockCmd.ExecuteReaderAsync();
+
                         if (!await sr.ReadAsync())
                         {
                             await transaction.RollbackAsync();
-                            return new { success = false, message = "Product not found" };
+
+                            return new
+                            {
+                                success = false,
+                                message = "Product not found"
+                            };
                         }
+
                         onHand = sr.GetInt32(0);
-                        trackInv = !sr.IsDBNull(1) && sr.GetBoolean(1);
+                        trackInv = sr.GetBoolean(1);
                     }
 
-                    var nextQty = itemId == Guid.Empty ? 1 : qty + 1;
+                    var nextQty = itemId == Guid.Empty
+                        ? 1
+                        : qty + 1;
+
                     if (trackInv && nextQty > onHand)
                     {
                         await transaction.RollbackAsync();
+
                         return new
                         {
                             success = false,
@@ -685,66 +671,108 @@ namespace elemechWisetrack.DataBaseLayer
 
                     if (itemId == Guid.Empty)
                     {
-                        // 👉 insert new item
-                        string getPrice = "SELECT price FROM products WHERE id=@pid";
+                        decimal price = 0;
+                        decimal discountPrice = 0;
 
-                        decimal price;
-
-                        using (var cmd = new NpgsqlCommand(getPrice, conn, transaction))
+                        using (var cmd = new NpgsqlCommand(@"
+                    SELECT
+                        price,
+                        COALESCE(discountprice,0)
+                    FROM products
+                    WHERE id=@pid",
+                            conn,
+                            transaction))
                         {
                             cmd.Parameters.AddWithValue("@pid", model.ProductId);
-                            price = (decimal)await cmd.ExecuteScalarAsync();
+
+                            using var rdr = await cmd.ExecuteReaderAsync();
+
+                            if (await rdr.ReadAsync())
+                            {
+                                price = rdr.GetDecimal(0);
+                                discountPrice = rdr.GetDecimal(1);
+                            }
                         }
 
                         string insert = @"
-                INSERT INTO cart_items(cart_id, product_id, quantity, price)
-                VALUES(@cid, @pid, 1, @price)";
+                INSERT INTO cart_items
+                (
+                    cart_id,
+                    product_id,
+                    quantity,
+                    price,
+                    discountprice
+                )
+                VALUES
+                (
+                    @cid,
+                    @pid,
+                    1,
+                    @price,
+                    @discountprice
+                )";
 
-                        using var cmdInsert = new NpgsqlCommand(insert, conn, transaction);
+                        using var cmdInsert =
+                            new NpgsqlCommand(insert, conn, transaction);
+
                         cmdInsert.Parameters.AddWithValue("@cid", cartId);
                         cmdInsert.Parameters.AddWithValue("@pid", model.ProductId);
                         cmdInsert.Parameters.AddWithValue("@price", price);
+                        cmdInsert.Parameters.AddWithValue("@discountprice", discountPrice);
 
                         await cmdInsert.ExecuteNonQueryAsync();
                     }
                     else
                     {
-                        // 👉 increment
                         string update = @"
                 UPDATE cart_items
                 SET quantity = quantity + 1
                 WHERE id=@id";
 
-                        using var cmdUpdate = new NpgsqlCommand(update, conn, transaction);
+                        using var cmdUpdate =
+                            new NpgsqlCommand(update, conn, transaction);
+
                         cmdUpdate.Parameters.AddWithValue("@id", itemId);
 
                         await cmdUpdate.ExecuteNonQueryAsync();
                     }
                 }
+                // ============================
+                // REMOVE
+                // ============================
                 else if (model.Action == "REMOVE")
                 {
                     if (itemId == Guid.Empty)
-                        return new { success = false, message = "Item not in cart" };
+                    {
+                        return new
+                        {
+                            success = false,
+                            message = "Item not in cart"
+                        };
+                    }
 
                     if (qty <= 1)
                     {
-                        // 👉 delete item
-                        string delete = "DELETE FROM cart_items WHERE id=@id";
+                        string delete =
+                            @"DELETE FROM cart_items WHERE id=@id";
 
-                        using var cmdDelete = new NpgsqlCommand(delete, conn, transaction);
+                        using var cmdDelete =
+                            new NpgsqlCommand(delete, conn, transaction);
+
                         cmdDelete.Parameters.AddWithValue("@id", itemId);
 
                         await cmdDelete.ExecuteNonQueryAsync();
                     }
                     else
                     {
-                        // 👉 decrement
                         string update = @"
                 UPDATE cart_items
                 SET quantity = quantity - 1
                 WHERE id=@id";
 
-                        using var cmdUpdate = new NpgsqlCommand(update, conn, transaction);
+                        using var cmdUpdate =
+                            new NpgsqlCommand(update, conn, transaction);
+
                         cmdUpdate.Parameters.AddWithValue("@id", itemId);
 
                         await cmdUpdate.ExecuteNonQueryAsync();

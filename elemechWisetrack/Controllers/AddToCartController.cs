@@ -68,11 +68,18 @@ namespace elemechWisetrack.Controllers
         }
 
         [HttpPost("update-quantity")]
+
+
+        [HttpPost]
         public async Task<IActionResult> UpdateCartQuantity(UpdateCartQuantityModel model)
         {
             var email = User.FindFirst(ClaimTypes.Email)?.Value;
+            var ip = HttpContext.Connection.RemoteIpAddress?.ToString();
 
-            var result = await _businessLayer.UpdateCartQuantity(email, model);
+            var result = await _businessLayer.UpdateCartQuantity(
+                email,
+                ip,
+                model);
 
             return Ok(result);
         }

@@ -874,6 +874,22 @@
   },
   {
     "ContainingType": "elemechWisetrack.Controllers.AddToCartController",
+    "Method": "UpdateCartQuantity",
+    "RelativePath": "api/cart",
+    "HttpMethod": "POST",
+    "IsController": true,
+    "Order": 0,
+    "Parameters": [
+      {
+        "Name": "model",
+        "Type": "elemechWisetrack.Models.UpdateCartQuantityModel",
+        "IsRequired": true
+      }
+    ],
+    "ReturnTypes": []
+  },
+  {
+    "ContainingType": "elemechWisetrack.Controllers.AddToCartController",
     "Method": "AddToCart",
     "RelativePath": "api/cart/add",
     "HttpMethod": "POST",
